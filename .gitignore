@@ -3,6 +3,10 @@
 build/
 app/build/
 
+# updateDaemonJvm 生成的 daemon JVM 配置：会把本机 JDK 版本写死，
+# 提交后协作者构建时需额外下载 JDK，与 README「用 Studio 自带 JBR」冲突
+gradle/gradle-daemon-jvm.properties
+
 # ---- 本机配置（路径、SDK 位置，绝不能进版本库）----
 local.properties
 
