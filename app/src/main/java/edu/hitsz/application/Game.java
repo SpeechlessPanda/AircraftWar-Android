@@ -189,8 +189,9 @@ public abstract class Game {
         updateDifficultyProgression();
         // 后处理
         postProcessAction();
-        // 背景滚动
-        backgroundOffset = (backgroundOffset + 1) % World.HEIGHT;
+        // 背景滚动。周期按图块高度算而不是世界高度：两者不相等时（长屏手机），
+        // 用 World.HEIGHT 取模会让滚动到末尾时背景位置突跳一圈。
+        backgroundOffset = (backgroundOffset + 1) % World.BACKGROUND_TILE_HEIGHT;
         // 游戏结束检查
         checkResultAction();
     }
