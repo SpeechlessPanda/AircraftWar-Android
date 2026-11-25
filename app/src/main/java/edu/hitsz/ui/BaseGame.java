@@ -84,11 +84,15 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
 
     @Override
     public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int width, int height) {
-        // 取真实宽高做比例换算，不写死 1080x1920，换机器也不会跑出屏幕。
-        scale = Math.min((float) width / World.WIDTH, (float) height / World.HEIGHT);
+        // 缩放只按宽度算：横向视野在所有设备上严格一致，纵向由 World.HEIGHT 兜底，
+        // 世界被设计成正好填满屏幕，所以 offsetY 通常为 0；只有屏幕比例比 2:3 还宽
+        // （如平板）时才会居中留边。
+        scale = (float) width / World.WIDTH;
         offsetX = (width - World.WIDTH * scale) / 2f;
         offsetY = (height - World.HEIGHT * scale) / 2f;
-        Log.d(TAG, "surfaceChanged " + width + "x" + height + " scale=" + scale);
+        Log.d(TAG, "surfaceChanged " + width + "x" + height
+                + " world=" + World.WIDTH + "x" + World.HEIGHT
+                + " scale=" + scale + " offsetY=" + offsetY);
     }
 
     @Override
@@ -181,6 +185,9 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         canvas.save();
         canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
+        // 这一步很关键：把绘制限制在逻辑世界内。否则背景块、飞出屏幕的子弹都会
+        // 画到世界之外的黑边区域，导致黑边随滚动周期性地被盖住或露出。
+        canvas.clipRect(0, 0, World.WIDTH, World.HEIGHT);
 
         drawBackground(canvas, current);
         drawObjects(canvas, current.getEnemyBullets());
@@ -199,14 +206,18 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         if (bitmap == null) {
             return;
         }
-        // 上下两张拼接实现无缝滚动：偏移量在 [0, HEIGHT) 内循环。
+        // 图块始终按原始的 512x768 绘制，绝不向 World.HEIGHT 拉伸：
+        // 世界比图块高时（长屏手机）自动多铺一块，世界正好等于图块时只铺两块。
+        // 这样任意屏幕比例下背景都不变形、接缝处也不跳。
         int offset = current.getBackgroundOffset();
-        drawBackgroundTile(canvas, bitmap, offset - World.HEIGHT);
-        drawBackgroundTile(canvas, bitmap, offset);
+        int tileHeight = World.BACKGROUND_TILE_HEIGHT;
+        for (int worldTop = offset - tileHeight; worldTop < World.HEIGHT; worldTop += tileHeight) {
+            drawBackgroundTile(canvas, bitmap, worldTop);
+        }
     }
 
     private void drawBackgroundTile(Canvas canvas, Bitmap bitmap, int worldTop) {
-        targetRect.set(0, worldTop, World.WIDTH, worldTop + World.HEIGHT);
+        targetRect.set(0, worldTop, World.WIDTH, worldTop + World.BACKGROUND_TILE_HEIGHT);
         canvas.drawBitmap(bitmap, null, targetRect, paint);
     }
 

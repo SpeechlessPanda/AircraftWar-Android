@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -12,6 +13,7 @@ import edu.hitsz.application.AudioManager;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
+import edu.hitsz.basic.World;
 import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
@@ -43,6 +45,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        // 逻辑世界高度必须按屏幕比例算好，且要早于任何游戏对象创建：
+        // 英雄机初始位置、敌机出界判定在 Game 构造时就依赖 World.HEIGHT。
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        World.fitToScreen(metrics.widthPixels, metrics.heightPixels);
+        Log.i(TAG, "world fitted: " + World.WIDTH + "x" + World.HEIGHT
+                + " for screen " + metrics.widthPixels + "x" + metrics.heightPixels);
 
         // 资源与存储路径必须先于任何游戏对象初始化。
         ScoreStorage.setBaseDir(getFilesDir().toPath().resolve("scores"));
