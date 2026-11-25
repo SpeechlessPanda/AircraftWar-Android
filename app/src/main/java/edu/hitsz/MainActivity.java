@@ -18,6 +18,7 @@ import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.ui.BaseGame;
+import edu.hitsz.ui.DifficultyActivity;
 import edu.hitsz.ui.DifficultyView;
 import edu.hitsz.ui.LeaderboardView;
 
@@ -62,7 +63,14 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         root = new FrameLayout(this);
         setContentView(root);
 
-        showDifficultySelection();
+        // 难度由 DifficultyActivity 通过 Intent 传入（实验三：Intent 数据传递）。
+        // 没有 extra 的情况（adb 直接拉起本页、或旧入口）保留原难度页作为兜底。
+        String requestedDifficulty = getIntent().getStringExtra(DifficultyActivity.EXTRA_DIFFICULTY);
+        if (requestedDifficulty == null || requestedDifficulty.isEmpty()) {
+            showDifficultySelection();
+        } else {
+            startGame(requestedDifficulty);
+        }
     }
 
     // ***********************
@@ -120,7 +128,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     @Override
     public void onBackToMenu() {
-        showDifficultySelection();
+        // 主页已独立为 DifficultyActivity，本页退出即可回到它。
+        // 不能再用 showDifficultySelection()：那是旧的 Java 动态构建页面，
+        // 只在「没有 Intent 难度」的兜底路径里出现。
+        stopCurrentGame();
+        finish();
     }
 
     @Override

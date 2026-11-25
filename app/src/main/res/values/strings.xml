@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Aircraft War</string>
+    <string name="difficulty_header">难度选择</string>
+    <string name="difficulty_subtitle">选择难度，驾驶战机击溃敌军</string>
+    <string name="difficulty_easy">简单</string>
+    <string name="difficulty_normal">中等</string>
+    <string name="difficulty_hard">困难</string>
+    <string name="difficulty_hero_desc">英雄机</string>
 </resources>
