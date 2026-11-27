@@ -13,8 +13,11 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
 import edu.hitsz.application.Game;
+import edu.hitsz.application.GameEvent;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.basic.World;
+import edu.hitsz.music.MyMediaPlayer;
+import edu.hitsz.music.MySoundPool;
 import edu.hitsz.render.Sprite;
 
 import java.util.List;
@@ -69,6 +72,13 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     /** Controller 接缝；为空时本页既不推进逻辑也不响应触摸（如页面已销毁）。 */
     private volatile Host host;
 
+    /**
+     * 音频输出。PPT 4.3.2 要求「在 BaseGame 中调用 MySoundPool 控制音效」，
+     * 因此这两个对象由 View 持有；Model 只发 {@link GameEvent}，不碰音频 API。
+     */
+    private final MySoundPool soundPool;
+    private final MyMediaPlayer mediaPlayer;
+
     /** 逻辑世界到屏幕的等比变换。 */
     private float scale = 1f;
     private float offsetX;
@@ -81,10 +91,30 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         setFocusable(true);
         textPaint.setTypeface(Typeface.DEFAULT_BOLD);
         textPaint.setTextSize(22f);
+        soundPool = new MySoundPool(context);
+        mediaPlayer = new MyMediaPlayer(context);
     }
 
     public void setGame(Game game) {
         this.game = game;
+        // 开局播普通 BGM；页面退出（setGame(null)）时停掉，避免音乐残留。
+        if (game == null) {
+            mediaPlayer.stop();
+        } else {
+            mediaPlayer.playBgm();
+        }
+    }
+
+    /** 静音开关：BGM 与音效同时生效。 */
+    public void setMuted(boolean muted) {
+        soundPool.setMuted(muted);
+        mediaPlayer.setMuted(muted);
+    }
+
+    /** 释放音频原生资源，页面销毁时调用。 */
+    public void release() {
+        soundPool.release();
+        mediaPlayer.release();
     }
 
     public Game getGame() {
@@ -105,6 +135,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override
     public void surfaceCreated(SurfaceHolder surfaceHolder) {
         Log.d(TAG, "surfaceCreated");
+        // 从后台回来：按记录续播 BGM（静音时内部会拒绝）。
+        mediaPlayer.resume();
         drawing = true;
         drawThread = new Thread(this, "aircraft-war-draw");
         drawThread.start();
@@ -126,6 +158,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override
     public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
         Log.d(TAG, "surfaceDestroyed");
+        // 先挂起 BGM（记住该播哪首），再停绘制线程，避免退到后台还在响。
+        mediaPlayer.suspend();
         stopDrawingThread();
     }
 
@@ -164,14 +198,19 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     public void run() {
         long nextFrame = System.currentTimeMillis();
         while (drawing) {
+            // 先取本帧的 Model 引用：即使 Controller 随后把 game 置空，
+            // 这一帧产生的事件（例如 GAME_OVER）仍然能被取到并播放。
+            Game current = game;
             // 节拍交给 Controller，由它调 Model.tick()；View 不直接推进 Model。
-            // 放在取 game 引用之前：这一帧的 tick 结果能被下面的绘制读到。
             Host currentHost = host;
             if (currentHost != null) {
                 currentHost.onFrame();
             }
+            // PPT 4.3.2：BaseGame 在这里把 Model 的事件翻译成声音。
+            if (current != null) {
+                playEvents(current);
+            }
 
-            Game current = game;
             Canvas canvas = null;
             try {
                 canvas = holder.lockCanvas();
@@ -203,6 +242,39 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
             }
         }
         Log.d(TAG, "draw loop exited");
+    }
+
+    /**
+     * 把 Model 这一帧的事件翻译成声音。
+     * <p>
+     * 顺序很重要：必须在 {@code onFrame()} 返回后立刻调用，不能等到画完；
+     * 否则 Game 结束切页时，绘制线程可能已经被停掉，{@code game_over} 就丢了。
+     */
+    private void playEvents(Game current) {
+        for (GameEvent event : current.drainEvents()) {
+            switch (event) {
+                case BULLET_HIT:
+                    soundPool.playBulletHit();
+                    break;
+                case BOMB_EXPLOSION:
+                    soundPool.playBombExplosion();
+                    break;
+                case GET_SUPPLY:
+                    soundPool.playGetSupply();
+                    break;
+                case GAME_OVER:
+                    soundPool.playGameOver();
+                    break;
+                case BOSS_APPEARED:
+                    mediaPlayer.playBossBgm();
+                    break;
+                case BOSS_DEFEATED:
+                    mediaPlayer.playBgm();
+                    break;
+                default:
+                    break;
+            }
+        }
     }
 
     private void drawFrame(Canvas canvas, Game current) {
