@@ -9,8 +9,9 @@
         android:supportsRtl="false"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 
+        <!-- 唯一入口：难度选择页（XML 布局），见 activity_difficulty.xml -->
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.DifficultyActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
             android:screenOrientation="portrait">
@@ -19,6 +20,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 游戏与排行榜宿主：由难度页通过 Intent 启动；无 extra 时显示旧难度页（兜底路径） -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 
 </manifest>

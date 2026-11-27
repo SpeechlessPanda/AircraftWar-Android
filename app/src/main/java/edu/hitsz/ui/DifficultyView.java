@@ -10,7 +10,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 难度选择页：三个按钮分别以 easy / normal / hard 回调上层。
+ * 难度选择页（旧版，Java 动态构建）：三个按钮分别以 easy / normal / hard 回调上层。
+ * <p>
+ * 已被 {@link DifficultyActivity} + {@code activity_difficulty.xml} 取代。
+ * 现仅作为 {@code MainActivity} 在「没有 Intent 难度」时的兜底路径存在，
+ * 待 GameActivity 落地后连同兜底分支一起删除。
  */
 public class DifficultyView extends LinearLayout {
 

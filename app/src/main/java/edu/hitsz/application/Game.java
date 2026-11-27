@@ -99,6 +99,7 @@ public abstract class Game {
     private final AchievementManager achievementManager;
 
     private boolean running;
+    private boolean paused;
     private boolean gameOverNotified;
 
     public Game() {
@@ -154,11 +155,31 @@ public abstract class Game {
     }
 
     /**
+     * 暂停推进：只挡住 {@link #tick()}，不改 {@code running}，也不碰音频。
+     * <p>
+     * 为什么不复用 {@link #stop()}：stop 会掐掉 BGM，恢复时又会一律重播普通 BGM
+     * （Boss 战暂停一次就回不去了）；而且页面生命周期里的
+     * {@code if (!isRunning()) start()} 会把暂停误判成"没在跑"，切后台回来自动解除暂停。
+     */
+    public final void pause() {
+        paused = true;
+    }
+
+    /** 恢复推进。多次调用安全。 */
+    public final void resume() {
+        paused = false;
+    }
+
+    public final boolean isPaused() {
+        return paused;
+    }
+
+    /**
      * 推进一帧：生成敌机、射击、移动、碰撞、难度成长、清理与结束判定。
      * 游戏结束或未启动时为空操作，保证外部循环不需要额外判空。
      */
     public final void tick() {
-        if (!running || gameOverNotified) {
+        if (!running || paused || gameOverNotified) {
             return;
         }
 

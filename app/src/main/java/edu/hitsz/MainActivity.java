@@ -6,8 +6,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 
 import edu.hitsz.application.AudioManager;
 import edu.hitsz.application.Game;
@@ -18,12 +21,24 @@ import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.ui.BaseGame;
+import edu.hitsz.ui.DifficultyActivity;
 import edu.hitsz.ui.DifficultyView;
 import edu.hitsz.ui.LeaderboardView;
 
 /**
- * 应用唯一 Activity，负责三个页面之间的切换：
- * 难度选择 → 游戏 → 排行榜 → 菜单。
+ * 游戏与排行榜的宿主 Activity。难度页已独立为 {@link DifficultyActivity}，
+ * 本类由它通过 Intent 启动，并接住传来的难度字符串。
+ * <p>
+ * 游戏页结构（XML 见 {@code hud_bar.xml} / {@code pause_dialog.xml}）：
+ * <pre>
+ * root FrameLayout
+ *  └ LinearLayout(vertical)
+ *     ├ HUD            高 hud_height，常驻，右上角暂停 + 音乐
+ *     └ FrameLayout    weight=1，游戏区
+ *        ├ BaseGame
+ *        └ 暂停弹窗    默认 GONE，只盖游戏区，不遮 HUD
+ * </pre>
+ * 把弹窗放进游戏区而不是 root，是为了让暂停按钮在弹窗打开时仍然可见可点。
  * <p>
  * 线程边界：游戏逻辑与绘制都在 {@link BaseGame} 的子线程里跑，因此
  * {@link Game.GameOverListener} 回调来自绘制线程。所有页面切换都必须
@@ -34,10 +49,19 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     private static final String TAG = "AircraftWar";
 
+    private static final String PREFS_NAME = "aircraft_war";
+    private static final String PREF_MUTED = "music_muted";
+    /** 静音时图标调暗到这个 alpha，配合斜杠图标表示"已关闭"。 */
+    private static final int ICON_ALPHA_MUTED = 110;
+
     private FrameLayout root;
     private BaseGame baseGame;
     private Game currentGame;
     private AndroidSoundPlayer soundPlayer;
+
+    private ImageView pauseButton;
+    private ImageView musicButton;
+    private View pauseLayer;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -48,21 +72,34 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         // 逻辑世界高度必须按屏幕比例算好，且要早于任何游戏对象创建：
         // 英雄机初始位置、敌机出界判定在 Game 构造时就依赖 World.HEIGHT。
+        // 顶部 HUD 吃掉一条高度，所以按"游戏区"而不是整屏来算，否则画面会被裁掉一条。
+        int hudHeight = getResources().getDimensionPixelSize(R.dimen.hud_height);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
-        World.fitToScreen(metrics.widthPixels, metrics.heightPixels);
+        World.fitToScreen(metrics.widthPixels, metrics.heightPixels - hudHeight);
         Log.i(TAG, "world fitted: " + World.WIDTH + "x" + World.HEIGHT
-                + " for screen " + metrics.widthPixels + "x" + metrics.heightPixels);
+                + " for screen " + metrics.widthPixels + "x" + metrics.heightPixels
+                + " hud=" + hudHeight);
 
         // 资源与存储路径必须先于任何游戏对象初始化。
         ScoreStorage.setBaseDir(getFilesDir().toPath().resolve("scores"));
         ImageManager.init(new DrawableSpriteLoader(this));
         soundPlayer = new AndroidSoundPlayer(this);
         AudioManager.getInstance().install(soundPlayer);
+        // 静音偏好要在安装播放器之后读回，否则沉默实现上设了也没人执行。
+        AudioManager.getInstance().setMuted(
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_MUTED, false));
 
         root = new FrameLayout(this);
         setContentView(root);
 
-        showDifficultySelection();
+        // 难度由 DifficultyActivity 通过 Intent 传入（实验三：Intent 数据传递）。
+        // 没有 extra 的情况（adb 直接拉起本页、或旧入口）保留原难度页作为兜底。
+        String requestedDifficulty = getIntent().getStringExtra(DifficultyActivity.EXTRA_DIFFICULTY);
+        if (requestedDifficulty == null || requestedDifficulty.isEmpty()) {
+            showDifficultySelection();
+        } else {
+            startGame(requestedDifficulty);
+        }
     }
 
     // ***********************
@@ -79,8 +116,29 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         stopCurrentGame();
         root.removeAllViews();
 
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+
+        int hudHeight = getResources().getDimensionPixelSize(R.dimen.hud_height);
+        View hud = getLayoutInflater().inflate(R.layout.hud_bar, column, false);
+        pauseButton = hud.findViewById(R.id.hud_pause);
+        musicButton = hud.findViewById(R.id.hud_music);
+
+        FrameLayout gameArea = new FrameLayout(this);
         baseGame = new BaseGame(this);
-        root.addView(baseGame, matchParent());
+        gameArea.addView(baseGame, matchParent());
+
+        pauseLayer = getLayoutInflater().inflate(R.layout.pause_dialog, gameArea, false);
+        pauseLayer.setVisibility(View.GONE);
+        gameArea.addView(pauseLayer, matchParent());
+
+        column.addView(hud, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, hudHeight));
+        column.addView(gameArea, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(column, matchParent());
+
+        bindHud();
 
         currentGame = GameFactory.create(difficulty, this);
         baseGame.setGame(currentGame);
@@ -107,6 +165,62 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             baseGame.stopDrawingThread();
             baseGame = null;
         }
+        pauseButton = null;
+        musicButton = null;
+        pauseLayer = null;
+    }
+
+    // ***********************
+    // HUD
+    // ***********************
+
+    private void bindHud() {
+        pauseButton.setOnClickListener(v -> togglePause());
+        musicButton.setOnClickListener(v -> toggleMusic());
+        pauseLayer.findViewById(R.id.pause_resume).setOnClickListener(v -> togglePause());
+        pauseLayer.findViewById(R.id.pause_menu).setOnClickListener(v -> onBackToMenu());
+        refreshHudIcons();
+    }
+
+    /**
+     * 暂停 / 继续。暂停时按钮图标换成播放三角并变亮，表示"处于暂停态、点它继续"。
+     */
+    private void togglePause() {
+        if (currentGame == null) {
+            return;
+        }
+        if (currentGame.isPaused()) {
+            currentGame.resume();
+            pauseLayer.setVisibility(View.GONE);
+        } else {
+            currentGame.pause();
+            pauseLayer.setVisibility(View.VISIBLE);
+        }
+        refreshHudIcons();
+    }
+
+    private void toggleMusic() {
+        AudioManager audio = AudioManager.getInstance();
+        audio.setMuted(!audio.isMuted());
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(PREF_MUTED, audio.isMuted())
+                .apply();
+        refreshHudIcons();
+    }
+
+    private void refreshHudIcons() {
+        if (pauseButton == null) {
+            return;
+        }
+        boolean pausedNow = currentGame != null && currentGame.isPaused();
+        pauseButton.setImageResource(pausedNow ? R.drawable.ic_play : R.drawable.ic_pause);
+        pauseButton.setBackgroundResource(
+                pausedNow ? R.drawable.hud_button_bg_active : R.drawable.hud_button_bg);
+
+        boolean muted = AudioManager.getInstance().isMuted();
+        musicButton.setImageResource(muted ? R.drawable.ic_music_off : R.drawable.ic_music);
+        musicButton.setImageAlpha(muted ? ICON_ALPHA_MUTED : 255);
     }
 
     // ***********************
@@ -120,7 +234,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     @Override
     public void onBackToMenu() {
-        showDifficultySelection();
+        // 主页已独立为 DifficultyActivity，本页退出即可回到它。
+        // 不能再用 showDifficultySelection()：那是旧的 Java 动态构建页面，
+        // 只在「没有 Intent 难度」的兜底路径里出现。
+        stopCurrentGame();
+        finish();
     }
 
     @Override
@@ -149,6 +267,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     protected void onResume() {
         super.onResume();
         // 回到前台且仍停在游戏页时恢复循环：surfaceCreated 会重新拉起绘制线程。
+        // 注意这里只恢复"运行"，不动 paused——暂停中的对局回来仍然是暂停的。
         if (currentGame != null && baseGame != null && !currentGame.isRunning()) {
             currentGame.start();
         }
