@@ -16,6 +16,7 @@ import android.widget.Toast;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
+import edu.hitsz.aircraft.HeroAircraft;
 import edu.hitsz.basic.World;
 import edu.hitsz.dao.FileScoreRecordDao;
 import edu.hitsz.dao.ScoreRecord;
@@ -71,6 +72,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     /** 静音状态：由 Controller 持有，开新局时下发给 BaseGame，并写入偏好。 */
     private boolean muted;
+
+    /** 拖动状态：按下时记录“手指与飞机中心”的偏移，移动时按偏移换算目标位置。 */
+    private boolean dragging;
+    private int dragOffsetX;
+    private int dragOffsetY;
 
     /** 排行榜页当前实例；删除记录后由 Controller 重新查询并把新列表传回去。 */
     private LeaderboardView leaderboardView;
@@ -290,14 +296,51 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 手指按下或拖动。坐标已由 View 换算回逻辑世界，边界判定交给 Model。
+     * 手指按下：只记录“手指与飞机中心”的偏移，<b>不移动飞机</b>。
+     * 这样轻点屏幕不会让飞机瞬移，按住拖动才跟手。
      */
     @Override
-    public void onTouchWorld(int x, int y) {
+    public void onTouchDown(int x, int y) {
         Game game = currentGame;
-        if (game != null) {
-            game.moveHeroTo(x, y);
+        if (game == null) {
+            dragging = false;
+            return;
         }
+        dragging = true;
+        HeroAircraft hero = game.getHeroAircraft();
+        dragOffsetX = hero.getLocationX() - x;
+        dragOffsetY = hero.getLocationY() - y;
+    }
+
+    /**
+     * 手指拖动：目标位置 = 手指位置 + 按下时的偏移。
+     * 夹边界时按飞机半宽计算，避免贴边时半个机身跑出世界。
+     */
+    @Override
+    public void onTouchMove(int x, int y) {
+        Game game = currentGame;
+        if (game == null || !dragging) {
+            return;
+        }
+        HeroAircraft hero = game.getHeroAircraft();
+        int halfWidth = hero.getWidth() / 2;
+        int halfHeight = hero.getHeight() / 2;
+        int targetX = clamp(x + dragOffsetX, halfWidth, World.WIDTH - halfWidth);
+        int targetY = clamp(y + dragOffsetY, halfHeight, World.HEIGHT - halfHeight);
+        game.moveHeroTo(targetX, targetY);
+    }
+
+    @Override
+    public void onTouchUp() {
+        dragging = false;
+    }
+
+    /** 把值夹到 [min, max]；min > max 时取两者中点（飞机比世界还大的极端情况）。 */
+    private static int clamp(int value, int min, int max) {
+        if (min > max) {
+            return (min + max) / 2;
+        }
+        return Math.max(min, Math.min(max, value));
     }
 
     /**

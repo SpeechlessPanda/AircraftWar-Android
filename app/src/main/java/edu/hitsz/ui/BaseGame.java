@@ -34,7 +34,8 @@ import java.util.List;
  * <p>
  * MVC 角色（知识点5）：本类是 <b>View</b>。它<b>不直接推进 Model</b>——每帧只通过
  * {@link Host#onFrame()} 告诉 Controller"该走一帧了"，触摸也只把世界坐标交给
- * {@link Host#onTouchWorld(int, int)}。这样 View 与 Model 之间不存在直接调用，
+ * {@link Host#onTouchDown(int, int)} / {@link Host#onTouchMove(int, int)}。
+ * 这样 View 与 Model 之间不存在直接调用，
  * 对应 PPT 四步流程的第①步（接受用户操作）与第②步（交给 Controller）。
  */
 public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runnable {
@@ -50,8 +51,17 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         /** 一帧的节拍到了。Controller 应在此调用 Model 的 tick()。 */
         void onFrame();
 
-        /** 用户在 (x, y) 处按下或拖动，坐标已换算回逻辑世界。 */
-        void onTouchWorld(int x, int y);
+        /**
+         * 手指按下。Controller 只应记录“手指与飞机的偏移”，<b>不要</b>直接移动飞机，
+         * 否则轻点屏幕会让飞机瞬移过去。
+         */
+        void onTouchDown(int x, int y);
+
+        /** 手指拖动。Controller 按按下时记录的偏移换算出目标位置再移动。 */
+        void onTouchMove(int x, int y);
+
+        /** 手指抬起或事件被取消。 */
+        void onTouchUp();
     }
 
     private static final String TAG = "AircraftWar";
@@ -368,14 +378,16 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                // 只上报按下，由 Controller 记录偏移；这里若直接移动，就会“点哪飞哪”。
+                currentHost.onTouchDown(toWorldX(event.getX()), toWorldY(event.getY()));
+                return true;
             case MotionEvent.ACTION_MOVE:
-                // 屏幕坐标先反算回 512x768 逻辑世界，再交给 Controller；
-                // View 不直接改 Model（PPT 第②步：View 将操作交给 Controller）。
-                currentHost.onTouchWorld(toWorldX(event.getX()), toWorldY(event.getY()));
+                currentHost.onTouchMove(toWorldX(event.getX()), toWorldY(event.getY()));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 // 抬手后英雄机停在最后位置，不回到原点。
+                currentHost.onTouchUp();
                 return true;
             default:
                 return super.onTouchEvent(event);

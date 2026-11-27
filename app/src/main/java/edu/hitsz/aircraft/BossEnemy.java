@@ -32,10 +32,14 @@ public class BossEnemy extends AbstractAircraft {
     public void forward() {
         locationX += speedX;
         int halfWidth = ImageManager.BOSS_ENEMY_IMAGE.getWidth() / 2;
-        if (locationX <= halfWidth || locationX >= World.WIDTH - halfWidth) {
-            // Boss 只在屏幕上方横向巡航，触边后立即反向。
+        // 先夹回边界、再翻速度。原来“越界后翻速度再补一步”会抵消一次位移，
+        // 表现为贴着边缘卡一帧、轻微回跳。
+        if (speedX < 0 && locationX <= halfWidth) {
+            locationX = halfWidth;
             speedX = -speedX;
-            locationX += speedX;
+        } else if (speedX > 0 && locationX >= World.WIDTH - halfWidth) {
+            locationX = World.WIDTH - halfWidth;
+            speedX = -speedX;
         }
         if (locationY < ImageManager.BOSS_ENEMY_IMAGE.getHeight() / 2) {
             locationY = ImageManager.BOSS_ENEMY_IMAGE.getHeight() / 2;
