@@ -1,10 +1,19 @@
 package edu.hitsz.application;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * 音频门面，集中维护资源路径并把调用转发给当前安装的 {@link SoundPlayer}。
  * <p>
  * 上层（{@code Game}、{@code BombSupply}）只认这里的常量与门面方法，
  * 不直接接触 {@code SoundPool} / {@code MediaPlayer}，因此单元测试可以替换成静音实现。
+ * <p>
+ * 静音也在这里做，而不是在 {@code AndroidSoundPlayer} 里：那是平台实现，
+ * 业务语义（"用户关掉了声音"）属于门面层，换平台时才不用重写一遍。
+ * <p>
+ * 门面另外记着哪些循环正在播（{@link #activeLoops}），这样静音期间被拦下的 BGM
+ * 能在解除静音后原样接回来，而不是从头重播、也不会丢。
  */
 public class AudioManager {
 
@@ -40,6 +49,12 @@ public class AudioManager {
 
     private volatile SoundPlayer player = SILENT;
 
+    /** 静音状态。写入来自主线程（HUD 点击），读取可能来自绘制线程。 */
+    private volatile boolean muted;
+
+    /** 当前应当处于播放中的循环（key → 逻辑路径）。静音时保留，解除后据此续播。 */
+    private final Map<String, String> activeLoops = new ConcurrentHashMap<>();
+
     private AudioManager() {
     }
 
@@ -52,20 +67,48 @@ public class AudioManager {
         this.player = soundPlayer == null ? SILENT : soundPlayer;
     }
 
+    public boolean isMuted() {
+        return muted;
+    }
+
+    /**
+     * 切换静音。静音时立刻停掉所有正在播的循环；解除时按记录续播。
+     * 一次性音效不需要记录——它们本来就短，静音期间直接丢弃即可。
+     */
+    public void setMuted(boolean muted) {
+        this.muted = muted;
+        if (muted) {
+            player.stopAllLoops();
+            return;
+        }
+        for (Map.Entry<String, String> loop : activeLoops.entrySet()) {
+            player.playLoop(loop.getKey(), loop.getValue());
+        }
+    }
+
     public void playEffect(String filePath) {
+        if (muted) {
+            return;
+        }
         // 一次性音效互不覆盖，不需要纳入循环键管理。
         player.playEffect(filePath);
     }
 
     public void playLoop(String key, String filePath) {
+        activeLoops.put(key, filePath);
+        if (muted) {
+            return;
+        }
         player.playLoop(key, filePath);
     }
 
     public void stop(String key) {
+        activeLoops.remove(key);
         player.stop(key);
     }
 
     public void stopAllLoops() {
+        activeLoops.clear();
         player.stopAllLoops();
     }
 }

@@ -7,4 +7,10 @@
     <string name="difficulty_normal">中等</string>
     <string name="difficulty_hard">困难</string>
     <string name="difficulty_hero_desc">英雄机</string>
+
+    <string name="hud_pause">暂停</string>
+    <string name="hud_music">音乐开关</string>
+    <string name="pause_title">选项</string>
+    <string name="pause_resume">继续游戏</string>
+    <string name="pause_menu">返回菜单</string>
 </resources>
