@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    游戏页顶部常驻 HUD。当前只放右上角两个按钮：暂停、音乐。
+    高度由 @dimen/hud_height 统一控制，游戏绘制区按同一值让出空间。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/hud_height"
+    android:background="#EB4A4E55"
+    android:gravity="end|center_vertical"
+    android:orientation="horizontal"
+    android:paddingEnd="12dp">
+
+    <ImageView
+        android:id="@+id/hud_pause"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/hud_button_bg"
+        android:clickable="true"
+        android:contentDescription="@string/hud_pause"
+        android:focusable="true"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_pause" />
+
+    <Space
+        android:layout_width="10dp"
+        android:layout_height="1dp" />
+
+    <ImageView
+        android:id="@+id/hud_music"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/hud_button_bg"
+        android:clickable="true"
+        android:contentDescription="@string/hud_music"
+        android:focusable="true"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_music" />
+</LinearLayout>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 游戏页顶部常驻 HUD 的高度；游戏绘制区 = 屏幕高 - 这个值 -->
+    <dimen name="hud_height">48dp</dimen>
+</resources>
