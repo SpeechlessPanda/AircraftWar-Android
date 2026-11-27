@@ -56,11 +56,11 @@ class LeaderboardRowsTest {
 
     @Test
     void achievementSummaryFallsBackWhenEmpty() {
-        assertEquals("Achievements: Score 1000, Bomb Sweep",
-                LeaderboardRows.formatAchievementSummary("Score 1000, Bomb Sweep"));
-        assertEquals("Achievements: No achievements unlocked", LeaderboardRows.formatAchievementSummary(""));
-        assertEquals("Achievements: No achievements unlocked", LeaderboardRows.formatAchievementSummary(null));
-        assertEquals("Achievements: No achievements unlocked", LeaderboardRows.formatAchievementSummary("   "));
+        assertEquals("成就：单局千分, 炸弹清场",
+                LeaderboardRows.formatAchievementSummary("单局千分, 炸弹清场"));
+        assertEquals("成就：暂无成就", LeaderboardRows.formatAchievementSummary(""));
+        assertEquals("成就：暂无成就", LeaderboardRows.formatAchievementSummary(null));
+        assertEquals("成就：暂无成就", LeaderboardRows.formatAchievementSummary("   "));
     }
 
     @Test

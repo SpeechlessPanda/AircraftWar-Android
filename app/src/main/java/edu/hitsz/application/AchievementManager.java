@@ -26,7 +26,7 @@ public class AchievementManager {
 
     public String summary() {
         if (unlockedAchievements.isEmpty()) {
-            return "No achievements unlocked";
+            return "暂无成就";
         }
         return unlockedAchievements.stream()
                 .map(Achievement::getDisplayName)

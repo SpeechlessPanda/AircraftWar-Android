@@ -20,6 +20,7 @@ import edu.hitsz.basic.World;
 import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
+import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
 import edu.hitsz.ui.DifficultyActivity;
 import edu.hitsz.ui.DifficultyView;
@@ -49,8 +50,10 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     private static final String TAG = "AircraftWar";
 
-    private static final String PREFS_NAME = "aircraft_war";
+    private static final String PREFS_NAME = PlayerNameStore.PREFS_NAME;
     private static final String PREF_MUTED = "music_muted";
+    /** 旧版记录（用户名固定 "Player"）只清一次，避免每次启动误删新记录。 */
+    private static final String PREF_LEGACY_CLEARED = "legacy_scores_cleared";
     /** 静音时图标调暗到这个 alpha，配合斜杠图标表示"已关闭"。 */
     private static final int ICON_ALPHA_MUTED = 110;
 
@@ -82,6 +85,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         // 资源与存储路径必须先于任何游戏对象初始化。
         ScoreStorage.setBaseDir(getFilesDir().toPath().resolve("scores"));
+        clearLegacyScoresOnce();
         ImageManager.init(new DrawableSpriteLoader(this));
         soundPlayer = new AndroidSoundPlayer(this);
         AudioManager.getInstance().install(soundPlayer);
@@ -140,19 +144,34 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         bindHud();
 
-        currentGame = GameFactory.create(difficulty, this);
+        currentGame = GameFactory.create(difficulty, PlayerNameStore.load(this), this);
         baseGame.setGame(currentGame);
         // 绘制线程在 surfaceCreated 里启动，游戏逻辑随 tick() 一起推进。
         currentGame.start();
         Log.i(TAG, "game started: " + difficulty);
     }
 
-    private void showLeaderboard(String difficulty, Integer pendingScore, String achievementSummary) {
+    private void showLeaderboard(String difficulty, String achievementSummary) {
         stopCurrentGame();
         root.removeAllViews();
         LeaderboardView leaderboardView = new LeaderboardView(this, this);
         root.addView(leaderboardView, matchParent());
-        leaderboardView.show(difficulty, pendingScore, achievementSummary);
+        // 成绩已在 Game 阵亡时写入，这里只负责展示，不再二次录入。
+        leaderboardView.show(difficulty, achievementSummary);
+    }
+
+    /**
+     * 旧版记录的用户名是固定的 "Player"，与新版用户自己设置的名字语义不同。
+     * 只清一次：清完置位，之后不再执行，否则会把新记录也删掉。
+     */
+    private void clearLegacyScoresOnce() {
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.getBoolean(PREF_LEGACY_CLEARED, false)) {
+            return;
+        }
+        int deleted = ScoreStorage.clearAllRecords();
+        prefs.edit().putBoolean(PREF_LEGACY_CLEARED, true).apply();
+        Log.i(TAG, "legacy score files cleared: " + deleted);
     }
 
     private void stopCurrentGame() {
@@ -244,7 +263,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     @Override
     public void onGameOver(String difficulty, int score, String achievementSummary) {
         // 来自绘制线程：必须切回主线程再改 View。
-        mainHandler.post(() -> showLeaderboard(difficulty, score, achievementSummary));
+        mainHandler.post(() -> showLeaderboard(difficulty, achievementSummary));
     }
 
     // ***********************

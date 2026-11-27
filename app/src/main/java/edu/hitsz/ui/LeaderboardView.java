@@ -1,173 +1,112 @@
 package edu.hitsz.ui;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.text.InputType;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
+import android.graphics.Bitmap;
+import android.view.LayoutInflater;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
-
-import edu.hitsz.dao.FileScoreRecordDao;
-import edu.hitsz.dao.ScoreRecord;
-import edu.hitsz.dao.ScoreRecordDao;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import edu.hitsz.R;
+import edu.hitsz.application.ImageManager;
+import edu.hitsz.dao.FileScoreRecordDao;
+import edu.hitsz.dao.ScoreRecord;
+import edu.hitsz.dao.ScoreRecordDao;
+import edu.hitsz.render.Sprite;
+
 /**
- * 排行榜页：录入本局成绩、按难度展示榜单、删除选中记录、返回菜单。
+ * 排行榜页：背景用当前难度的图，面板半透明，行内 × 删除，全中文。
+ * <p>
+ * 与旧版的关键区别：这里**不再录入成绩**。成绩在游戏结束时由 {@code Game}
+ * 写入，本类只负责展示与删除——旧版"阵亡写一条 + 弹框再写一条"的重复记录
+ * 就是从这里产生的。
  */
-public class LeaderboardView extends LinearLayout {
+public class LeaderboardView extends FrameLayout {
 
     public interface Listener {
         void onBackToMenu();
     }
 
     private final Listener listener;
+
+    private final ImageView background;
     private final TextView titleLabel;
     private final TextView achievementLabel;
     private final TextView emptyLabel;
     private final ListView listView;
-    private final ArrayAdapter<String> adapter;
+
     private final List<LeaderboardRows.Row> rows = new ArrayList<>();
-    private final TextView statusLabel;
+    private final LeaderboardAdapter adapter;
 
     private String currentDifficulty = "normal";
 
     public LeaderboardView(Context context, Listener listener) {
         super(context);
         this.listener = listener;
-        setOrientation(VERTICAL);
-        setBackgroundColor(Color.BLACK);
+        LayoutInflater.from(context).inflate(R.layout.view_leaderboard, this, true);
 
-        titleLabel = new TextView(context);
-        titleLabel.setText("Leaderboard");
-        titleLabel.setTextColor(Color.WHITE);
-        titleLabel.setTextSize(24);
-        titleLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        titleLabel.setGravity(Gravity.CENTER);
-        addView(titleLabel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        background = findViewById(R.id.leaderboard_background);
+        titleLabel = findViewById(R.id.leaderboard_title);
+        achievementLabel = findViewById(R.id.leaderboard_achievement);
+        emptyLabel = findViewById(R.id.leaderboard_empty);
+        listView = findViewById(R.id.leaderboard_list);
 
-        achievementLabel = new TextView(context);
-        achievementLabel.setTextColor(Color.LTGRAY);
-        achievementLabel.setTextSize(14);
-        achievementLabel.setGravity(Gravity.CENTER);
-        addView(achievementLabel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        emptyLabel = new TextView(context);
-        emptyLabel.setText("No records yet");
-        emptyLabel.setTextColor(Color.GRAY);
-        emptyLabel.setGravity(Gravity.CENTER);
-        addView(emptyLabel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        listView = new ListView(context);
-        // getCheckedItemPosition() 只有在单选模式下才返回有效下标，否则永远 -1。
-        listView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-        adapter = new ArrayAdapter<>(context, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
+        adapter = new LeaderboardAdapter(context, rows, this::deleteByRank);
         listView.setAdapter(adapter);
-        LayoutParams listParams = new LayoutParams(LayoutParams.MATCH_PARENT, 0);
-        listParams.weight = 1f;
-        addView(listView, listParams);
 
-        statusLabel = new TextView(context);
-        statusLabel.setTextColor(Color.YELLOW);
-        statusLabel.setTextSize(12);
-        addView(statusLabel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
-        addView(createButtonPanel());
-    }
-
-    private LinearLayout createButtonPanel() {
-        LinearLayout panel = new LinearLayout(getContext());
-        panel.setOrientation(HORIZONTAL);
-        panel.setGravity(Gravity.CENTER);
-
-        Button deleteButton = new Button(getContext());
-        deleteButton.setText("Delete Selected");
-        deleteButton.setOnClickListener((View v) -> deleteSelectedRow());
-
-        Button menuButton = new Button(getContext());
-        menuButton.setText("Back To Menu");
-        menuButton.setOnClickListener((View v) -> listener.onBackToMenu());
-
-        LayoutParams params = new LayoutParams(0, LayoutParams.WRAP_CONTENT);
-        params.weight = 1f;
-        // 两个按钮等宽平分底部区域，weight 必须各自设置到自己的 LayoutParams 上。
-        panel.addView(deleteButton, params);
-        LayoutParams menuParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT);
-        menuParams.weight = 1f;
-        panel.addView(menuButton, menuParams);
-        return panel;
+        findViewById(R.id.leaderboard_back_home).setOnClickListener(v -> listener.onBackToMenu());
     }
 
     /**
-     * 展示某一难度的榜单。{@code pendingScore} 为 null 表示只看榜、不录入成绩。
+     * 展示某一难度的榜单。成绩已在游戏结束时入库，这里只读不写。
      */
-    public void show(String difficulty, Integer pendingScore, String achievementSummary) {
+    public void show(String difficulty, String achievementSummary) {
         currentDifficulty = normalizeDifficulty(difficulty);
+        titleLabel.setText(getContext().getString(R.string.leaderboard_title, difficultyLabel(currentDifficulty)));
         achievementLabel.setText(LeaderboardRows.formatAchievementSummary(achievementSummary));
-        titleLabel.setText("Leaderboard - " + currentDifficulty);
-        // 先把已有榜单画出来，再弹录入框，避免弹窗背后是一张空列表。
-        refresh();
-        if (pendingScore != null) {
-            askPlayerNameAndSave(pendingScore);
-        }
-    }
-
-    private void askPlayerNameAndSave(int score) {
-        EditText input = new EditText(getContext());
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setHint("Player");
-        new android.app.AlertDialog.Builder(getContext())
-                .setTitle("Enter player name")
-                .setView(input)
-                .setCancelable(false)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String name = input.getText() == null ? "" : input.getText().toString().trim();
-                    saveScore(name.isEmpty() ? "Player" : name, score);
-                })
-                .show();
-    }
-
-    private void saveScore(String playerName, int score) {
-        ScoreRecordDao dao = new FileScoreRecordDao(currentDifficulty);
-        dao.add(new ScoreRecord(playerName, score, java.time.LocalDateTime.now()));
+        applyBackground();
         refresh();
     }
 
-    private void deleteSelectedRow() {
-        int position = listView.getCheckedItemPosition();
-        if (position < 0) {
-            statusLabel.setText("Select a row first");
-            return;
+    /** 背景跟随难度：easy→bg，normal→bg2，hard→bg3。 */
+    private void applyBackground() {
+        Sprite sprite = ImageManager.getBackgroundImageForDifficulty(currentDifficulty);
+        if (sprite != null && sprite.nativeImage() instanceof Bitmap) {
+            background.setImageBitmap((Bitmap) sprite.nativeImage());
         }
+    }
+
+    private void deleteByRank(int rank) {
         ScoreRecordDao dao = new FileScoreRecordDao(currentDifficulty);
-        boolean deleted = dao.deleteByRank(position + 1);
-        statusLabel.setText(deleted ? "Deleted" : "Nothing to delete");
+        boolean deleted = dao.deleteByRank(rank);
+        Toast.makeText(getContext(),
+                deleted ? R.string.leaderboard_deleted : R.string.leaderboard_delete_failed,
+                Toast.LENGTH_SHORT).show();
         refresh();
     }
 
     private void refresh() {
-        ScoreRecordDao dao = new FileScoreRecordDao(currentDifficulty);
-        List<ScoreRecord> records = dao.getAllSorted();
+        List<ScoreRecord> records = new FileScoreRecordDao(currentDifficulty).getAllSorted();
         rows.clear();
         rows.addAll(LeaderboardRows.fromRecords(records));
-
-        List<String> lines = new ArrayList<>(rows.size());
-        for (LeaderboardRows.Row row : rows) {
-            lines.add(row.toDisplayLine());
-        }
-        adapter.clear();
-        adapter.addAll(lines);
         adapter.notifyDataSetChanged();
         emptyLabel.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
-        listView.clearChoices();
+    }
+
+    private String difficultyLabel(String difficulty) {
+        switch (difficulty) {
+            case "easy":
+                return getContext().getString(R.string.difficulty_easy);
+            case "hard":
+                return getContext().getString(R.string.difficulty_hard);
+            default:
+                return getContext().getString(R.string.difficulty_normal);
+        }
     }
 
     private static String normalizeDifficulty(String difficulty) {
