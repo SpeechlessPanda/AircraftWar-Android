@@ -62,6 +62,20 @@ public abstract class Game {
     /** 一帧的固定时间步长（毫秒）。界面层的绘制线程按此间隔调用 {@link #tick()}。 */
     public static final int FRAME_INTERVAL_MILLIS = 40;
 
+    /** 开发者模式下的英雄机血量。 */
+    static final int DEVELOPER_HERO_HP = 100000;
+
+    /**
+     * 开发者模式下的英雄机射击周期（单位：帧）。
+     * <p>
+     * 0.1 秒 ÷ 40ms = 2.5 帧，整数表示不了；配合“开火后减去周期、保留余数”的计数器，
+     * 实际节奏是 3、2、3、2… 长期平均正好 100ms，不会退化成 120ms。
+     */
+    static final double DEVELOPER_HERO_SHOOT_CYCLE = 2.5;
+
+    /** 开发者模式下撞机的固定伤害：100000 血能扛 100 次，足够演示。 */
+    static final int DEVELOPER_COLLISION_DAMAGE = 1000;
+
     private final Sprite backgroundImage;
     private int backgroundOffset;
 
@@ -78,7 +92,11 @@ public abstract class Game {
     // 英雄机和敌机射击周期
     protected double heroShootCycle = 14;
     protected double enemyShootCycle = 28;
-    private int heroShootCounter = 0;
+    /**
+     * 英雄机开火计数器。用 double 是为了支持 2.5 帧这种非整数周期：
+     * 每次开火减去周期而不是归零，余数会累积，长期平均才准确。
+     */
+    private double heroShootCounter = 0;
     private int enemyShootCounter = 0;
     private int difficultyProgressCounter = 0;
 
@@ -110,6 +128,8 @@ public abstract class Game {
     private boolean running;
     private boolean paused;
     private boolean gameOverNotified;
+    /** 开发者模式：由界面层通过工厂注入，Model 不读偏好。 */
+    private boolean developerMode;
 
     /** 玩家名，由 GameFactory 在创建对局时注入；未注入时回落到默认名。 */
     private String playerName = DEFAULT_PLAYER_NAME;
@@ -160,6 +180,23 @@ public abstract class Game {
 
     public final boolean isRunning() {
         return running;
+    }
+
+    /**
+     * 开启开发者模式：英雄机血量拉满到 {@link #DEVELOPER_HERO_HP}，射击周期 0.1 秒。
+     * <p>
+     * 由 {@link GameFactory} 在对局创建后调用。模式值来自界面层读到的偏好——
+     * 本类不 import Android，不能自己读 SharedPreferences。
+     */
+    public final void enableDeveloperMode() {
+        developerMode = true;
+        heroAircraft.applyDeveloperMode(DEVELOPER_HERO_HP);
+        heroShootCycle = DEVELOPER_HERO_SHOOT_CYCLE;
+        heroShootCounter = 0;
+    }
+
+    public final boolean isDeveloperMode() {
+        return developerMode;
     }
 
     /**
@@ -288,7 +325,8 @@ public abstract class Game {
         // 将英雄机和敌机的开火节奏拆开，便于分别调节难度。
         heroShootCounter++;
         if (heroShootCounter >= heroShootCycle) {
-            heroShootCounter = 0;
+            // 减去周期而不是归零：2.5 帧这种非整数周期要靠余数累积才准。
+            heroShootCounter -= heroShootCycle;
             heroBullets.addAll(heroAircraft.shoot());
         }
 
@@ -377,7 +415,9 @@ public abstract class Game {
             if (enemyAircraft.crash(heroAircraft) || heroAircraft.crash(enemyAircraft)) {
                 enemyAircraft.vanish();
                 createSupplyAfterEnemyCrash(enemyAircraft);
-                heroAircraft.decreaseHp(Integer.MAX_VALUE);
+                // 普通模式撞击即死；开发者模式改成固定伤害，
+                // 否则 100000 血会被一次碰撞直接抹平，“高血量”就成了摆设。
+                heroAircraft.decreaseHp(developerMode ? DEVELOPER_COLLISION_DAMAGE : Integer.MAX_VALUE);
             }
         }
 
@@ -725,6 +765,11 @@ public abstract class Game {
         if (difficultyProgressCounter >= difficultyProgressCycle()) {
             difficultyProgressCounter = 0;
             applyDifficultyProgression();
+            // HardGame 的成长会继续下调 heroShootCycle（最低 8 帧），
+            // 开发者模式要求固定 0.1 秒，所以每次成长后都钉回去。
+            if (developerMode) {
+                heroShootCycle = DEVELOPER_HERO_SHOOT_CYCLE;
+            }
         }
     }
 

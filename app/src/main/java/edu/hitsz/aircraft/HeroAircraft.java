@@ -50,6 +50,17 @@ public class HeroAircraft extends AbstractAircraft {
                 INIT_POWER, INIT_DIRECTION, new StraightShootStrategy());
     }
 
+    /**
+     * 开发者模式：把血量直接拉到指定值。
+     * <p>
+     * 必须同时改 {@code hp} 与 {@code maxHp}：只改 hp 的话上限仍是 100，
+     * 之后任何 {@code increaseHp()} 都会被旧上限夹回去。
+     */
+    public void applyDeveloperMode(int hp) {
+        this.maxHp = hp;
+        this.hp = hp;
+    }
+
     @Override
     public void forward() {
         // 英雄机由鼠标控制，不通过forward函数移动

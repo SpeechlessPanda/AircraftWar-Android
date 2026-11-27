@@ -22,6 +22,7 @@ import edu.hitsz.dao.FileScoreRecordDao;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.dao.ScoreRecordDao;
 import edu.hitsz.dao.ScoreStorage;
+import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
@@ -159,7 +160,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         bindHud();
 
-        currentGame = GameFactory.create(difficulty, PlayerNameStore.load(this), this);
+        currentGame = GameFactory.create(difficulty, PlayerNameStore.load(this), this,
+                DeveloperModeStore.isEnabled(this));
         baseGame.setGame(currentGame);
         // 绘制线程在 surfaceCreated 里启动，游戏逻辑随 tick() 一起推进。
         currentGame.start();

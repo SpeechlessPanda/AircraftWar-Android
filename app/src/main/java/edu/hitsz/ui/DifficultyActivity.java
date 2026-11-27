@@ -3,16 +3,19 @@ package edu.hitsz.ui;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import edu.hitsz.MainActivity;
 import edu.hitsz.R;
 import edu.hitsz.application.PlayerNameRules;
+import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.PlayerNameStore;
 
 /**
@@ -28,12 +31,20 @@ public class DifficultyActivity extends Activity {
     /** 传给 MainActivity 的难度键，取值 easy / normal / hard，与 GameFactory 一致。 */
     public static final String EXTRA_DIFFICULTY = "edu.hitsz.extra.DIFFICULTY";
 
+    /** 隐藏入口：连点英雄机多少次切换开发者模式。 */
+    private static final int HERO_TAP_REQUIRED = 5;
+    /** 相邻两次点击超过这个间隔就重新计数（毫秒）。 */
+    private static final long HERO_TAP_RESET_MILLIS = 2000L;
+
     /** 三个覆盖层的宿主，就是 setContentView 撑满的那个 FrameLayout。 */
     private FrameLayout contentRoot;
 
     private View settingsLayer;
     private EditText settingsInput;
     private View messageLayer;
+
+    private int heroTapCount;
+    private long lastHeroTapAt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +53,7 @@ public class DifficultyActivity extends Activity {
 
         contentRoot = findViewById(android.R.id.content);
         findViewById(R.id.settings_gear).setOnClickListener(v -> openSettings());
+        findViewById(R.id.difficulty_hero).setOnClickListener(v -> onHeroTapped());
 
         bindDifficulty(R.id.button_easy, "easy");
         bindDifficulty(R.id.button_normal, "normal");
@@ -61,6 +73,29 @@ public class DifficultyActivity extends Activity {
             startActivity(intent);
         });
         button.setOnTouchListener(DifficultyActivity::pressFeedback);
+    }
+
+    // ***********************
+    // 隐藏入口：连点英雄机切换开发者模式
+    // ***********************
+
+    private void onHeroTapped() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastHeroTapAt > HERO_TAP_RESET_MILLIS) {
+            // 手停了就不算连点，避免零散点击攒够 5 次误触发。
+            heroTapCount = 0;
+        }
+        lastHeroTapAt = now;
+        heroTapCount++;
+        if (heroTapCount < HERO_TAP_REQUIRED) {
+            return;
+        }
+        heroTapCount = 0;
+        boolean enabled = !DeveloperModeStore.isEnabled(this);
+        DeveloperModeStore.setEnabled(this, enabled);
+        Toast.makeText(this,
+                enabled ? R.string.developer_mode_on : R.string.developer_mode_off,
+                Toast.LENGTH_SHORT).show();
     }
 
     // ***********************
