@@ -2,6 +2,7 @@ package edu.hitsz.aircraft;
 
 import edu.hitsz.bullet.BaseBullet;
 import edu.hitsz.basic.AbstractFlyingObject;
+import edu.hitsz.basic.World;
 import edu.hitsz.prop.BombEffectContext;
 import edu.hitsz.prop.FreezeEffectContext;
 import edu.hitsz.prop.PropObserver;
@@ -41,6 +42,25 @@ public abstract class AbstractAircraft extends AbstractFlyingObject implements P
         this.power = power;
         this.direction = direction;
         this.shootStrategy = new NoShootStrategy();
+    }
+
+    /**
+     * 移动一步并在横向边界反弹。
+     * <p>
+     * 顺序必须是「先夹回边界、再翻速度」。原来的做法是只要位置越界就翻速度、
+     * 但不把位置夹回来，于是敌机会先冲出边界几像素、下一帧再弹回，
+     * 在屏幕上表现为贴着边缘发抖。
+     */
+    @Override
+    public void forward() {
+        super.forward();
+        if (speedX < 0 && locationX <= 0) {
+            locationX = 0;
+            speedX = -speedX;
+        } else if (speedX > 0 && locationX >= World.WIDTH) {
+            locationX = World.WIDTH;
+            speedX = -speedX;
+        }
     }
 
     public void decreaseHp(int decrease) {

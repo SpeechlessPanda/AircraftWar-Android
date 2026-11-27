@@ -65,13 +65,13 @@ app/src/main/java/edu/hitsz/
 │   ├── EasyGame / NormalGame / HardGame   三档难度（模板方法）
 │   ├── GameFactory.java       按难度创建（工厂方法）
 │   ├── Achievement*.java      成就定义与解锁记录
-│   ├── AudioManager.java      音频门面
-│   └── SoundPlayer.java       音频接缝（接口）
+│   └── GameEvent.java         事件枚举：命中 / 道具 / Boss / 结束，供 View 出声
 ├── basic/                     飞行对象基类、逻辑世界尺寸 World
 ├── bullet/                    英雄子弹、敌机子弹
 ├── dao/                       排行榜记录与文本持久化
 ├── factory/                   敌机与道具工厂
-├── platform/                  Android 实现：图片解码、音频播放
+├── music/                     音频实现：MySoundPool（音效）+ MyMediaPlayer（BGM）
+├── platform/                  Android 实现：图片解码、用户名存储
 ├── prop/                      补给道具、炸弹/冻结的观察者
 ├── render/                    Sprite / SpriteLoader 接缝
 ├── strategy/                  直射、扇射、环射、不射击（策略模式）
@@ -120,6 +120,8 @@ app/src/main/res/
 ## 音频说明
 
 音效走 `SoundPool`，背景音乐走 `MediaPlayer`。任何一次加载或播放失败只写日志、不抛异常——音频不可用不应让游戏崩溃。模拟器以 `-no-audio` 启动或系统静音时听不到声音，属正常现象，不影响游戏逻辑。
+
+**谁调音频**：按课程 PPT 4.3.2，由 `ui/BaseGame` 调用 `music.MySoundPool` / `music.MyMediaPlayer`。Model 不碰音频，只在 `GameEvent` 里记录“这一帧发生了什么”（命中、吃道具、Boss 出场、阵亡），View 每帧取走后翻译成声音——声音属于输出，和画图一样归 View。
 
 ## 排行榜存储
 

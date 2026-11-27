@@ -1,10 +1,10 @@
 package edu.hitsz.prop;
 
 import edu.hitsz.aircraft.HeroAircraft;
-import edu.hitsz.application.AudioManager;
 
 /**
- * 炸弹补给，目前负责触发爆炸音效和效果入口。
+ * 炸弹补给。音效不在这里播放：由 {@code Game} 在碰撞时发 {@code BOMB_EXPLOSION}
+ * 事件，View 统一出声，避免 Model 直接依赖音频。
  */
 public class BombSupply extends AbstractProp {
 
@@ -21,7 +21,6 @@ public class BombSupply extends AbstractProp {
 
     @Override
     public void active(HeroAircraft heroAircraft) {
-        AudioManager.getInstance().playEffect(AudioManager.BOMB_EXPLOSION_PATH);
         System.out.println("BombSupply active!");
     }
 }

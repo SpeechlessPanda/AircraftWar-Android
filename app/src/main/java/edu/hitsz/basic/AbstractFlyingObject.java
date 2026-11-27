@@ -42,16 +42,14 @@ public abstract class AbstractFlyingObject {
     }
 
     /**
-     * 可飞行对象根据速度移动
-     * 若飞行对象触碰到横向边界，横向速度反向
+     * 按速度移动一步（纯位移，不做边界处理）。
+     * <p>
+     * 横向反弹只在飞机层做（{@code AbstractAircraft.forward()}）：子弹需要“出界即消失”，
+     * 道具本来就没有横向速度，放在基类会让这两类对象被错误反弹。
      */
     public void forward() {
         locationX += speedX;
         locationY += speedY;
-        if (locationX <= 0 || locationX >= World.WIDTH) {
-            // 横向超出边界后反向
-            speedX = -speedX;
-        }
     }
 
     /**

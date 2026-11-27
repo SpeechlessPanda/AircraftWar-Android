@@ -17,6 +17,7 @@ import edu.hitsz.prop.FreezeSubject;
 import edu.hitsz.prop.FreezeSupply;
 import edu.hitsz.render.Sprite;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -26,6 +27,8 @@ import java.util.Objects;
  * 游戏主循环与规则引擎。
  * <p>
  * 本类<b>不依赖任何 Android 或 UI 类型</b>，因此能在 JVM 单测里直接跑。
+ * 一帧内发生的“要出声”的事情以 {@link GameEvent} 记录，由 View 取走后播放，
+ * 本类不接触任何音频 API。
  * 一次 {@link #tick()} 推进一帧，节奏由调用方决定（{@code ui.BaseGame} 的绘制线程，
  * 或测试代码）；渲染与输入都在外部。
  * 这样<b>所有</b>游戏状态只在单一线程内变更，不存在并发读写集合的问题。
@@ -95,8 +98,14 @@ public abstract class Game {
     private final String difficulty;
     private final ScoreRecordDao scoreRecordDao;
     private final GameOverListener gameOverListener;
-    private final AudioManager audioManager;
     private final AchievementManager achievementManager;
+
+    /**
+     * 上一帧产生、尚未被 View 取走的事件。
+     * <p>
+     * 只在 {@link #tick()} 所在的线程里读写（View 的绘制线程或单测线程），不需要加锁。
+     */
+    private final List<GameEvent> pendingEvents = new ArrayList<>();
 
     private boolean running;
     private boolean paused;
@@ -118,7 +127,6 @@ public abstract class Game {
         this.backgroundImage = ImageManager.getBackgroundImageForDifficulty(this.difficulty);
         this.scoreRecordDao = new FileScoreRecordDao(this.difficulty);
         this.gameOverListener = gameOverListener;
-        this.audioManager = AudioManager.getInstance();
         this.achievementManager = new AchievementManager();
         this.enemySpawnCycle = initialEnemySpawnCycle();
         this.heroShootCycle = initialHeroShootCycle();
@@ -141,8 +149,6 @@ public abstract class Game {
             return;
         }
         running = true;
-        audioManager.stopAllLoops();
-        audioManager.playLoop(AudioManager.BGM, AudioManager.BGM_PATH);
     }
 
     /**
@@ -150,7 +156,6 @@ public abstract class Game {
      */
     public final void stop() {
         running = false;
-        audioManager.stopAllLoops();
     }
 
     public final boolean isRunning() {
@@ -332,6 +337,8 @@ public abstract class Game {
                 continue;
             }
             if (heroAircraft.crash(bullet) || bullet.crash(heroAircraft)) {
+                // 敌机子弹打中英雄机也要出声（PPT 要求 bullet_hit 覆盖两个方向）。
+                emit(GameEvent.BULLET_HIT);
                 heroAircraft.decreaseHp(bullet.getPower());
                 bullet.vanish();
             }
@@ -349,7 +356,7 @@ public abstract class Game {
                 }
 
                 if (enemyAircraft.crash(bullet)) {
-                    audioManager.playEffect(AudioManager.BULLET_HIT_PATH);
+                    emit(GameEvent.BULLET_HIT);
                     enemyAircraft.decreaseHp(bullet.getPower());
                     bullet.vanish();
                     if (enemyAircraft.notValid()) {
@@ -388,7 +395,8 @@ public abstract class Game {
                     unlockFreezeControl(context.getAffectedTargetCount());
                 }
                 prop.active(heroAircraft);
-                audioManager.playEffect(AudioManager.GET_SUPPLY_PATH);
+                // PPT 要求：炸弹只响爆炸声，普通道具才响补给声。
+                emit(prop instanceof BombSupply ? GameEvent.BOMB_EXPLOSION : GameEvent.GET_SUPPLY);
                 prop.vanish();
             }
         }
@@ -409,9 +417,8 @@ public abstract class Game {
         props.removeIf(AbstractFlyingObject::notValid);
         bossAlive = enemyAircrafts.stream().anyMatch(aircraft -> aircraft instanceof BossEnemy);
         if (hadBossAlive && !bossAlive) {
-            // Boss 被击败后恢复普通 BGM，避免继续停留在 Boss 音乐状态。
-            audioManager.stop(AudioManager.BOSS_BGM);
-            audioManager.playLoop(AudioManager.BGM, AudioManager.BGM_PATH);
+            // Boss 被击败后由 View 切回普通 BGM。
+            emit(GameEvent.BOSS_DEFEATED);
             achievementManager.unlock(Achievement.FIRST_BOSS_DOWN);
         }
     }
@@ -425,13 +432,32 @@ public abstract class Game {
         }
         gameOverNotified = true;
         running = false;
-        audioManager.stopAllLoops();
-        audioManager.playEffect(AudioManager.GAME_OVER_PATH);
+        emit(GameEvent.GAME_OVER);
         String achievementSummary = achievementManager.summary();
         scoreRecordDao.add(buildScoreRecord(score));
         if (gameOverListener != null) {
             gameOverListener.onGameOver(difficulty, score, achievementSummary);
         }
+    }
+
+    /** 记录一个需要 View 出声的事件。 */
+    private void emit(GameEvent event) {
+        pendingEvents.add(event);
+    }
+
+    /**
+     * 取走上一帧产生的事件并清空队列。
+     * <p>
+     * 由 View 在每帧 {@code tick()} 之后立刻调用。返回空列表时表示这一帧没有声音。
+     * 只在推进 {@code tick()} 的线程里调用，不涉及并发。
+     */
+    public final List<GameEvent> drainEvents() {
+        if (pendingEvents.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<GameEvent> drained = new ArrayList<>(pendingEvents);
+        pendingEvents.clear();
+        return drained;
     }
 
     static ScoreRecord buildDefaultScoreRecord(int score) {
@@ -652,8 +678,7 @@ public abstract class Game {
         }
         enemyAircrafts.add(bossEnemy);
         bossAlive = true;
-        audioManager.stop(AudioManager.BGM);
-        audioManager.playLoop(AudioManager.BOSS_BGM, AudioManager.BOSS_BGM_PATH);
+        emit(GameEvent.BOSS_APPEARED);
         nextBossScore += bossScoreThreshold();
     }
 

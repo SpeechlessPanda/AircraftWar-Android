@@ -13,16 +13,15 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
-import edu.hitsz.application.AudioManager;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
+import edu.hitsz.aircraft.HeroAircraft;
 import edu.hitsz.basic.World;
 import edu.hitsz.dao.FileScoreRecordDao;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.dao.ScoreRecordDao;
 import edu.hitsz.dao.ScoreStorage;
-import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
@@ -70,7 +69,14 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     private FrameLayout root;
     private BaseGame baseGame;
     private volatile Game currentGame;
-    private AndroidSoundPlayer soundPlayer;
+
+    /** 静音状态：由 Controller 持有，开新局时下发给 BaseGame，并写入偏好。 */
+    private boolean muted;
+
+    /** 拖动状态：按下时记录“手指与飞机中心”的偏移，移动时按偏移换算目标位置。 */
+    private boolean dragging;
+    private int dragOffsetX;
+    private int dragOffsetY;
 
     /** 排行榜页当前实例；删除记录后由 Controller 重新查询并把新列表传回去。 */
     private LeaderboardView leaderboardView;
@@ -101,11 +107,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         ScoreStorage.setBaseDir(getFilesDir().toPath().resolve("scores"));
         clearLegacyScoresOnce();
         ImageManager.init(new DrawableSpriteLoader(this));
-        soundPlayer = new AndroidSoundPlayer(this);
-        AudioManager.getInstance().install(soundPlayer);
-        // 静音偏好要在安装播放器之后读回，否则沉默实现上设了也没人执行。
-        AudioManager.getInstance().setMuted(
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_MUTED, false));
+        // 静音偏好在这里读回；真正生效要等 BaseGame 建好（见 startGame）。
+        muted = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_MUTED, false);
 
         root = new FrameLayout(this);
         setContentView(root);
@@ -141,6 +144,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         baseGame = new BaseGame(this);
         // Controller 接管帧推进与触摸：View 只上报，不直接动 Model。
         baseGame.setHost(this);
+        baseGame.setMuted(muted);
         gameArea.addView(baseGame, matchParent());
 
         pauseLayer = getLayoutInflater().inflate(R.layout.pause_dialog, gameArea, false);
@@ -198,6 +202,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         if (baseGame != null) {
             baseGame.setGame(null);
             baseGame.stopDrawingThread();
+            baseGame.release();
             baseGame = null;
         }
         pauseButton = null;
@@ -237,11 +242,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     private void toggleMusic() {
-        AudioManager audio = AudioManager.getInstance();
-        audio.setMuted(!audio.isMuted());
+        muted = !muted;
+        if (baseGame != null) {
+            baseGame.setMuted(muted);
+        }
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putBoolean(PREF_MUTED, audio.isMuted())
+                .putBoolean(PREF_MUTED, muted)
                 .apply();
         refreshHudIcons();
     }
@@ -255,9 +262,9 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         pauseButton.setBackgroundResource(
                 pausedNow ? R.drawable.hud_button_bg_active : R.drawable.hud_button_bg);
 
-        boolean muted = AudioManager.getInstance().isMuted();
-        musicButton.setImageResource(muted ? R.drawable.ic_music_off : R.drawable.ic_music);
-        musicButton.setImageAlpha(muted ? ICON_ALPHA_MUTED : 255);
+        boolean mutedNow = muted;
+        musicButton.setImageResource(mutedNow ? R.drawable.ic_music_off : R.drawable.ic_music);
+        musicButton.setImageAlpha(mutedNow ? ICON_ALPHA_MUTED : 255);
     }
 
     // ***********************
@@ -289,14 +296,51 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 手指按下或拖动。坐标已由 View 换算回逻辑世界，边界判定交给 Model。
+     * 手指按下：只记录“手指与飞机中心”的偏移，<b>不移动飞机</b>。
+     * 这样轻点屏幕不会让飞机瞬移，按住拖动才跟手。
      */
     @Override
-    public void onTouchWorld(int x, int y) {
+    public void onTouchDown(int x, int y) {
         Game game = currentGame;
-        if (game != null) {
-            game.moveHeroTo(x, y);
+        if (game == null) {
+            dragging = false;
+            return;
         }
+        dragging = true;
+        HeroAircraft hero = game.getHeroAircraft();
+        dragOffsetX = hero.getLocationX() - x;
+        dragOffsetY = hero.getLocationY() - y;
+    }
+
+    /**
+     * 手指拖动：目标位置 = 手指位置 + 按下时的偏移。
+     * 夹边界时按飞机半宽计算，避免贴边时半个机身跑出世界。
+     */
+    @Override
+    public void onTouchMove(int x, int y) {
+        Game game = currentGame;
+        if (game == null || !dragging) {
+            return;
+        }
+        HeroAircraft hero = game.getHeroAircraft();
+        int halfWidth = hero.getWidth() / 2;
+        int halfHeight = hero.getHeight() / 2;
+        int targetX = clamp(x + dragOffsetX, halfWidth, World.WIDTH - halfWidth);
+        int targetY = clamp(y + dragOffsetY, halfHeight, World.HEIGHT - halfHeight);
+        game.moveHeroTo(targetX, targetY);
+    }
+
+    @Override
+    public void onTouchUp() {
+        dragging = false;
+    }
+
+    /** 把值夹到 [min, max]；min > max 时取两者中点（飞机比世界还大的极端情况）。 */
+    private static int clamp(int value, int min, int max) {
+        if (min > max) {
+            return (min + max) / 2;
+        }
+        return Math.max(min, Math.min(max, value));
     }
 
     /**
@@ -350,12 +394,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     @Override
     protected void onDestroy() {
+        // 音频资源随 BaseGame 一起释放（见 stopCurrentGame）。
         stopCurrentGame();
-        if (soundPlayer != null) {
-            soundPlayer.release();
-            soundPlayer = null;
-        }
-        AudioManager.getInstance().install(null);
         super.onDestroy();
     }
 

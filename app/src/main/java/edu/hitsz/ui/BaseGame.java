@@ -13,8 +13,11 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
 import edu.hitsz.application.Game;
+import edu.hitsz.application.GameEvent;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.basic.World;
+import edu.hitsz.music.MyMediaPlayer;
+import edu.hitsz.music.MySoundPool;
 import edu.hitsz.render.Sprite;
 
 import java.util.List;
@@ -31,7 +34,8 @@ import java.util.List;
  * <p>
  * MVC 角色（知识点5）：本类是 <b>View</b>。它<b>不直接推进 Model</b>——每帧只通过
  * {@link Host#onFrame()} 告诉 Controller"该走一帧了"，触摸也只把世界坐标交给
- * {@link Host#onTouchWorld(int, int)}。这样 View 与 Model 之间不存在直接调用，
+ * {@link Host#onTouchDown(int, int)} / {@link Host#onTouchMove(int, int)}。
+ * 这样 View 与 Model 之间不存在直接调用，
  * 对应 PPT 四步流程的第①步（接受用户操作）与第②步（交给 Controller）。
  */
 public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runnable {
@@ -47,8 +51,17 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         /** 一帧的节拍到了。Controller 应在此调用 Model 的 tick()。 */
         void onFrame();
 
-        /** 用户在 (x, y) 处按下或拖动，坐标已换算回逻辑世界。 */
-        void onTouchWorld(int x, int y);
+        /**
+         * 手指按下。Controller 只应记录“手指与飞机的偏移”，<b>不要</b>直接移动飞机，
+         * 否则轻点屏幕会让飞机瞬移过去。
+         */
+        void onTouchDown(int x, int y);
+
+        /** 手指拖动。Controller 按按下时记录的偏移换算出目标位置再移动。 */
+        void onTouchMove(int x, int y);
+
+        /** 手指抬起或事件被取消。 */
+        void onTouchUp();
     }
 
     private static final String TAG = "AircraftWar";
@@ -69,6 +82,13 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     /** Controller 接缝；为空时本页既不推进逻辑也不响应触摸（如页面已销毁）。 */
     private volatile Host host;
 
+    /**
+     * 音频输出。PPT 4.3.2 要求「在 BaseGame 中调用 MySoundPool 控制音效」，
+     * 因此这两个对象由 View 持有；Model 只发 {@link GameEvent}，不碰音频 API。
+     */
+    private final MySoundPool soundPool;
+    private final MyMediaPlayer mediaPlayer;
+
     /** 逻辑世界到屏幕的等比变换。 */
     private float scale = 1f;
     private float offsetX;
@@ -81,10 +101,30 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         setFocusable(true);
         textPaint.setTypeface(Typeface.DEFAULT_BOLD);
         textPaint.setTextSize(22f);
+        soundPool = new MySoundPool(context);
+        mediaPlayer = new MyMediaPlayer(context);
     }
 
     public void setGame(Game game) {
         this.game = game;
+        // 开局播普通 BGM；页面退出（setGame(null)）时停掉，避免音乐残留。
+        if (game == null) {
+            mediaPlayer.stop();
+        } else {
+            mediaPlayer.playBgm();
+        }
+    }
+
+    /** 静音开关：BGM 与音效同时生效。 */
+    public void setMuted(boolean muted) {
+        soundPool.setMuted(muted);
+        mediaPlayer.setMuted(muted);
+    }
+
+    /** 释放音频原生资源，页面销毁时调用。 */
+    public void release() {
+        soundPool.release();
+        mediaPlayer.release();
     }
 
     public Game getGame() {
@@ -105,6 +145,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override
     public void surfaceCreated(SurfaceHolder surfaceHolder) {
         Log.d(TAG, "surfaceCreated");
+        // 从后台回来：按记录续播 BGM（静音时内部会拒绝）。
+        mediaPlayer.resume();
         drawing = true;
         drawThread = new Thread(this, "aircraft-war-draw");
         drawThread.start();
@@ -126,6 +168,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     @Override
     public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
         Log.d(TAG, "surfaceDestroyed");
+        // 先挂起 BGM（记住该播哪首），再停绘制线程，避免退到后台还在响。
+        mediaPlayer.suspend();
         stopDrawingThread();
     }
 
@@ -164,14 +208,19 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     public void run() {
         long nextFrame = System.currentTimeMillis();
         while (drawing) {
+            // 先取本帧的 Model 引用：即使 Controller 随后把 game 置空，
+            // 这一帧产生的事件（例如 GAME_OVER）仍然能被取到并播放。
+            Game current = game;
             // 节拍交给 Controller，由它调 Model.tick()；View 不直接推进 Model。
-            // 放在取 game 引用之前：这一帧的 tick 结果能被下面的绘制读到。
             Host currentHost = host;
             if (currentHost != null) {
                 currentHost.onFrame();
             }
+            // PPT 4.3.2：BaseGame 在这里把 Model 的事件翻译成声音。
+            if (current != null) {
+                playEvents(current);
+            }
 
-            Game current = game;
             Canvas canvas = null;
             try {
                 canvas = holder.lockCanvas();
@@ -203,6 +252,39 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
             }
         }
         Log.d(TAG, "draw loop exited");
+    }
+
+    /**
+     * 把 Model 这一帧的事件翻译成声音。
+     * <p>
+     * 顺序很重要：必须在 {@code onFrame()} 返回后立刻调用，不能等到画完；
+     * 否则 Game 结束切页时，绘制线程可能已经被停掉，{@code game_over} 就丢了。
+     */
+    private void playEvents(Game current) {
+        for (GameEvent event : current.drainEvents()) {
+            switch (event) {
+                case BULLET_HIT:
+                    soundPool.playBulletHit();
+                    break;
+                case BOMB_EXPLOSION:
+                    soundPool.playBombExplosion();
+                    break;
+                case GET_SUPPLY:
+                    soundPool.playGetSupply();
+                    break;
+                case GAME_OVER:
+                    soundPool.playGameOver();
+                    break;
+                case BOSS_APPEARED:
+                    mediaPlayer.playBossBgm();
+                    break;
+                case BOSS_DEFEATED:
+                    mediaPlayer.playBgm();
+                    break;
+                default:
+                    break;
+            }
+        }
     }
 
     private void drawFrame(Canvas canvas, Game current) {
@@ -296,14 +378,16 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                // 只上报按下，由 Controller 记录偏移；这里若直接移动，就会“点哪飞哪”。
+                currentHost.onTouchDown(toWorldX(event.getX()), toWorldY(event.getY()));
+                return true;
             case MotionEvent.ACTION_MOVE:
-                // 屏幕坐标先反算回 512x768 逻辑世界，再交给 Controller；
-                // View 不直接改 Model（PPT 第②步：View 将操作交给 Controller）。
-                currentHost.onTouchWorld(toWorldX(event.getX()), toWorldY(event.getY()));
+                currentHost.onTouchMove(toWorldX(event.getX()), toWorldY(event.getY()));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 // 抬手后英雄机停在最后位置，不回到原点。
+                currentHost.onTouchUp();
                 return true;
             default:
                 return super.onTouchEvent(event);
