@@ -11,20 +11,25 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import edu.hitsz.application.AudioManager;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
 import edu.hitsz.basic.World;
+import edu.hitsz.dao.FileScoreRecordDao;
+import edu.hitsz.dao.ScoreRecord;
+import edu.hitsz.dao.ScoreRecordDao;
 import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.AndroidSoundPlayer;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
 import edu.hitsz.ui.DifficultyActivity;
-import edu.hitsz.ui.DifficultyView;
 import edu.hitsz.ui.LeaderboardView;
+
+import java.util.List;
 
 /**
  * 游戏与排行榜的宿主 Activity。难度页已独立为 {@link DifficultyActivity}，
@@ -44,9 +49,14 @@ import edu.hitsz.ui.LeaderboardView;
  * 线程边界：游戏逻辑与绘制都在 {@link BaseGame} 的子线程里跑，因此
  * {@link Game.GameOverListener} 回调来自绘制线程。所有页面切换都必须
  * {@code mainHandler.post(...)} 回主线程执行，子线程不碰任何 View。
+ * <p>
+ * MVC 角色（知识点5）：本类是 <b>Controller</b>。View 不直接调 Model——
+ * {@link BaseGame} 只通过 {@link BaseGame.Host} 把"该走一帧了"和触摸坐标交回本类，
+ * 由本类调 {@code Game.tick()} / {@code moveHeroTo()}；排行榜数据也由本类查询后
+ * 再传给 {@code LeaderboardView}。
  */
 public class MainActivity extends Activity implements Game.GameOverListener,
-        DifficultyView.DifficultyListener, LeaderboardView.Listener {
+        LeaderboardView.Listener, BaseGame.Host {
 
     private static final String TAG = "AircraftWar";
 
@@ -59,8 +69,12 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     private FrameLayout root;
     private BaseGame baseGame;
-    private Game currentGame;
+    private volatile Game currentGame;
     private AndroidSoundPlayer soundPlayer;
+
+    /** 排行榜页当前实例；删除记录后由 Controller 重新查询并把新列表传回去。 */
+    private LeaderboardView leaderboardView;
+    private String leaderboardDifficulty;
 
     private ImageView pauseButton;
     private ImageView musicButton;
@@ -97,24 +111,19 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         setContentView(root);
 
         // 难度由 DifficultyActivity 通过 Intent 传入（实验三：Intent 数据传递）。
-        // 没有 extra 的情况（adb 直接拉起本页、或旧入口）保留原难度页作为兜底。
+        // 本页不接受"无难度"启动：没有 extra 说明是直接拉起（如 adb），无局可开，直接退出。
         String requestedDifficulty = getIntent().getStringExtra(DifficultyActivity.EXTRA_DIFFICULTY);
         if (requestedDifficulty == null || requestedDifficulty.isEmpty()) {
-            showDifficultySelection();
-        } else {
-            startGame(requestedDifficulty);
+            Log.w(TAG, "missing difficulty extra, finish and return to launcher");
+            finish();
+            return;
         }
+        startGame(requestedDifficulty);
     }
 
     // ***********************
     // 页面切换（全部在主线程）
     // ***********************
-
-    private void showDifficultySelection() {
-        stopCurrentGame();
-        root.removeAllViews();
-        root.addView(new DifficultyView(this, this), matchParent());
-    }
 
     private void startGame(String difficulty) {
         stopCurrentGame();
@@ -130,6 +139,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         FrameLayout gameArea = new FrameLayout(this);
         baseGame = new BaseGame(this);
+        // Controller 接管帧推进与触摸：View 只上报，不直接动 Model。
+        baseGame.setHost(this);
         gameArea.addView(baseGame, matchParent());
 
         pauseLayer = getLayoutInflater().inflate(R.layout.pause_dialog, gameArea, false);
@@ -154,10 +165,15 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     private void showLeaderboard(String difficulty, String achievementSummary) {
         stopCurrentGame();
         root.removeAllViews();
-        LeaderboardView leaderboardView = new LeaderboardView(this, this);
+        leaderboardDifficulty = difficulty;
+        leaderboardView = new LeaderboardView(this, this);
         root.addView(leaderboardView, matchParent());
-        // 成绩已在 Game 阵亡时写入，这里只负责展示，不再二次录入。
-        leaderboardView.show(difficulty, achievementSummary);
+        // 成绩已在 Game 阵亡时写入。查询由 Controller 发起，View 只接收结果（MVC 第③④步）。
+        leaderboardView.show(difficulty, queryRecords(difficulty), achievementSummary);
+    }
+
+    private static List<ScoreRecord> queryRecords(String difficulty) {
+        return new FileScoreRecordDao(difficulty).getAllSorted();
     }
 
     /**
@@ -187,6 +203,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         pauseButton = null;
         musicButton = null;
         pauseLayer = null;
+        leaderboardView = null;
+        leaderboardDifficulty = null;
     }
 
     // ***********************
@@ -247,17 +265,55 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // ***********************
 
     @Override
-    public void onDifficultyChosen(String difficulty) {
-        startGame(difficulty);
-    }
-
-    @Override
     public void onBackToMenu() {
         // 主页已独立为 DifficultyActivity，本页退出即可回到它。
         // 不能再用 showDifficultySelection()：那是旧的 Java 动态构建页面，
         // 只在「没有 Intent 难度」的兜底路径里出现。
         stopCurrentGame();
         finish();
+    }
+
+    // ***********************
+    // BaseGame.Host：Controller 接住 View 上报的事件
+    // ***********************
+
+    /**
+     * 绘制线程每帧回调一次。Model 的推进只在这里发生，View 不直接调 tick()。
+     */
+    @Override
+    public void onFrame() {
+        Game game = currentGame;
+        if (game != null) {
+            game.tick();
+        }
+    }
+
+    /**
+     * 手指按下或拖动。坐标已由 View 换算回逻辑世界，边界判定交给 Model。
+     */
+    @Override
+    public void onTouchWorld(int x, int y) {
+        Game game = currentGame;
+        if (game != null) {
+            game.moveHeroTo(x, y);
+        }
+    }
+
+    /**
+     * 排行榜行内 × 被点击。删除与重新查询都在 Controller 侧完成，
+     * 再把新列表交回 View 刷新（View 不持有 DAO）。
+     */
+    @Override
+    public void onDeleteRequested(int rank) {
+        if (leaderboardView == null || leaderboardDifficulty == null) {
+            return;
+        }
+        ScoreRecordDao dao = new FileScoreRecordDao(leaderboardDifficulty);
+        boolean deleted = dao.deleteByRank(rank);
+        Toast.makeText(this,
+                deleted ? R.string.leaderboard_deleted : R.string.leaderboard_delete_failed,
+                Toast.LENGTH_SHORT).show();
+        leaderboardView.updateRecords(dao.getAllSorted());
     }
 
     @Override
