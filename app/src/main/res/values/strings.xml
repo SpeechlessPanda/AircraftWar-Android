@@ -33,6 +33,4 @@
     <string name="leaderboard_delete_row">删除该行</string>
     <string name="leaderboard_deleted">已删除</string>
     <string name="leaderboard_delete_failed">删除失败</string>
-    <string name="leaderboard_achievement_prefix">成就：</string>
-    <string name="leaderboard_achievement_none">暂无成就</string>
 </resources>

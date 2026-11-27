@@ -26,11 +26,30 @@ import java.util.List;
  * 与生命周期回调；SurfaceView 有独立的 Surface 和双缓冲，可以在子线程 lockCanvas
  * 绘制后再 unlockCanvasAndPost 提交，主线程只负责生命周期与页面切换。
  * <p>
- * 线程边界（指导书"子线程不能碰 UI"）：本类只在绘制线程里推进游戏逻辑、读游戏
- * 状态、画 Canvas，不改任何控件；游戏结束等需要跳页的事件通过主线程 Handler
- * 转发给 Activity。
+ * 线程边界（指导书"子线程不能碰 UI"）：本类只在绘制线程里画 Canvas，不改任何控件；
+ * 游戏结束等需要跳页的事件通过主线程 Handler 转发给 Activity。
+ * <p>
+ * MVC 角色（知识点5）：本类是 <b>View</b>。它<b>不直接推进 Model</b>——每帧只通过
+ * {@link Host#onFrame()} 告诉 Controller"该走一帧了"，触摸也只把世界坐标交给
+ * {@link Host#onTouchWorld(int, int)}。这样 View 与 Model 之间不存在直接调用，
+ * 对应 PPT 四步流程的第①步（接受用户操作）与第②步（交给 Controller）。
  */
 public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Runnable {
+
+    /**
+     * View 与 Controller 之间的接缝。
+     * <p>
+     * 为什么需要它：PPT 明确指出 Android MVC 的缺点就是"View 与 Model 直接交互"。
+     * 让 View 只认这个接口、不认 {@code Game}，两条直连（tick / moveHeroTo）就被剪断了。
+     */
+    public interface Host {
+
+        /** 一帧的节拍到了。Controller 应在此调用 Model 的 tick()。 */
+        void onFrame();
+
+        /** 用户在 (x, y) 处按下或拖动，坐标已换算回逻辑世界。 */
+        void onTouchWorld(int x, int y);
+    }
 
     private static final String TAG = "AircraftWar";
 
@@ -47,6 +66,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     /** 绘制标志位：surfaceDestroyed 置 false，run() 循环据此退出。 */
     private volatile boolean drawing;
     private volatile Game game;
+    /** Controller 接缝；为空时本页既不推进逻辑也不响应触摸（如页面已销毁）。 */
+    private volatile Host host;
 
     /** 逻辑世界到屏幕的等比变换。 */
     private float scale = 1f;
@@ -68,6 +89,13 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
 
     public Game getGame() {
         return game;
+    }
+
+    /**
+     * 绑定 Controller。必须在绘制线程启动前调用，否则前几帧不会推进逻辑。
+     */
+    public void setHost(Host host) {
+        this.host = host;
     }
 
     // ***********************
@@ -136,12 +164,14 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     public void run() {
         long nextFrame = System.currentTimeMillis();
         while (drawing) {
-            Game current = game;
-            // 先推进一帧逻辑，再把它画出来；两者都在绘制线程，读到的状态一致。
-            if (current != null) {
-                current.tick();
+            // 节拍交给 Controller，由它调 Model.tick()；View 不直接推进 Model。
+            // 放在取 game 引用之前：这一帧的 tick 结果能被下面的绘制读到。
+            Host currentHost = host;
+            if (currentHost != null) {
+                currentHost.onFrame();
             }
 
+            Game current = game;
             Canvas canvas = null;
             try {
                 canvas = holder.lockCanvas();
@@ -260,15 +290,16 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        Game current = game;
-        if (current == null) {
+        Host currentHost = host;
+        if (game == null || currentHost == null) {
             return false;
         }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_MOVE:
-                // 屏幕坐标先反算回 512x768 逻辑世界，再交给引擎，边界判定在引擎内。
-                current.moveHeroTo(toWorldX(event.getX()), toWorldY(event.getY()));
+                // 屏幕坐标先反算回 512x768 逻辑世界，再交给 Controller；
+                // View 不直接改 Model（PPT 第②步：View 将操作交给 Controller）。
+                currentHost.onTouchWorld(toWorldX(event.getX()), toWorldY(event.getY()));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
