@@ -1,5 +1,8 @@
 package edu.hitsz.dao;
 
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -26,5 +29,30 @@ public final class ScoreStorage {
             throw new IllegalArgumentException("baseDir cannot be null");
         }
         baseDir = dir;
+    }
+
+    /**
+     * 删除所有难度的成绩文件（只动 {@code records-*.txt}，不碰目录里的其他东西）。
+     * <p>
+     * 用于旧版数据的一次性清理：老记录的用户名是固定的 {@code "Player"}，
+     * 与新版"用户自己设置的名字"语义不同，混在一起会让榜单看着莫名其妙。
+     *
+     * @return 实际删除的文件数
+     */
+    public static int clearAllRecords() {
+        Path dir = baseDir;
+        if (!Files.isDirectory(dir)) {
+            return 0;
+        }
+        int deleted = 0;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "records-*.txt")) {
+            for (Path file : stream) {
+                Files.deleteIfExists(file);
+                deleted++;
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to clear score records under " + dir, e);
+        }
+        return deleted;
     }
 }

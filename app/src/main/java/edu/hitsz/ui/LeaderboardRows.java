@@ -65,12 +65,13 @@ public final class LeaderboardRows {
     }
 
     /**
-     * 回合结算后的成就描述：为空时给出可读的兜底文案。
+     * 回合结算后的成就描述：为空（或已是「暂无成就」）时给出中文兜底文案。
      */
     public static String formatAchievementSummary(String achievementSummary) {
-        if (achievementSummary == null || achievementSummary.trim().isEmpty()) {
-            return "Achievements: No achievements unlocked";
+        if (achievementSummary == null || achievementSummary.trim().isEmpty()
+                || achievementSummary.trim().equals("暂无成就")) {
+            return "成就：暂无成就";
         }
-        return "Achievements: " + achievementSummary.trim();
+        return "成就：" + achievementSummary.trim();
     }
 }

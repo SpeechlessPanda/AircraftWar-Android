@@ -102,6 +102,9 @@ public abstract class Game {
     private boolean paused;
     private boolean gameOverNotified;
 
+    /** 玩家名，由 GameFactory 在创建对局时注入；未注入时回落到默认名。 */
+    private String playerName = DEFAULT_PLAYER_NAME;
+
     public Game() {
         this(DEFAULT_DIFFICULTY, null);
     }
@@ -425,7 +428,7 @@ public abstract class Game {
         audioManager.stopAllLoops();
         audioManager.playEffect(AudioManager.GAME_OVER_PATH);
         String achievementSummary = achievementManager.summary();
-        scoreRecordDao.add(buildDefaultScoreRecord(score));
+        scoreRecordDao.add(buildScoreRecord(score));
         if (gameOverListener != null) {
             gameOverListener.onGameOver(difficulty, score, achievementSummary);
         }
@@ -433,6 +436,23 @@ public abstract class Game {
 
     static ScoreRecord buildDefaultScoreRecord(int score) {
         return ScoreRecord.ofNow(DEFAULT_PLAYER_NAME, score);
+    }
+
+    /**
+     * 注入玩家名。空值回落到默认名，保证记录不会出现空名字。
+     * 名字在创建对局时由 {@code GameFactory} 调用设置。
+     */
+    public final void setPlayerName(String playerName) {
+        if (playerName == null || playerName.trim().isEmpty()) {
+            this.playerName = DEFAULT_PLAYER_NAME;
+            return;
+        }
+        this.playerName = playerName.trim();
+    }
+
+    /** 用本局的玩家名生成成绩记录。与静态的 {@link #buildDefaultScoreRecord(int)} 区分开。 */
+    private ScoreRecord buildScoreRecord(int score) {
+        return ScoreRecord.ofNow(playerName, score);
     }
 
     private String normalizeDifficulty(String rawDifficulty) {

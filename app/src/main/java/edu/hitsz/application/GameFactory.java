@@ -13,17 +13,34 @@ public final class GameFactory {
     }
 
     public static Game create(String difficulty, Game.GameOverListener listener) {
+        return create(difficulty, null, listener);
+    }
+
+    /**
+     * 带上玩家名创建对局。
+     * <p>
+     * 名字由界面层从偏好里读出后传进来——{@link Game} 不 import Android，
+     * 不能自己去读 SharedPreferences。
+     */
+    public static Game create(String difficulty, String playerName, Game.GameOverListener listener) {
+        Game game;
         if (difficulty == null) {
-            return new NormalGame(listener);
+            game = new NormalGame(listener);
+        } else {
+            switch (difficulty.trim().toLowerCase()) {
+                case "easy":
+                    game = new EasyGame(listener);
+                    break;
+                case "hard":
+                    game = new HardGame(listener);
+                    break;
+                case "normal":
+                default:
+                    game = new NormalGame(listener);
+                    break;
+            }
         }
-        switch (difficulty.trim().toLowerCase()) {
-            case "easy":
-                return new EasyGame(listener);
-            case "hard":
-                return new HardGame(listener);
-            case "normal":
-            default:
-                return new NormalGame(listener);
-        }
+        game.setPlayerName(playerName);
+        return game;
     }
 }

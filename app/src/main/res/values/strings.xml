@@ -13,4 +13,26 @@
     <string name="pause_title">选项</string>
     <string name="pause_resume">继续游戏</string>
     <string name="pause_menu">返回菜单</string>
+
+    <string name="settings_title">设置</string>
+    <string name="settings_gear">设置</string>
+    <string name="settings_name_hint">请输入用户名</string>
+    <string name="settings_back">返回</string>
+
+    <string name="name_required_message">请先输入用户名</string>
+    <string name="name_required_go">去设置</string>
+    <string name="name_required_cancel">取消</string>
+
+    <string name="leaderboard_title">排行榜 · %1$s</string>
+    <string name="leaderboard_col_rank">名次</string>
+    <string name="leaderboard_col_player">玩家</string>
+    <string name="leaderboard_col_score">得分</string>
+    <string name="leaderboard_col_time">时间</string>
+    <string name="leaderboard_empty">暂无记录</string>
+    <string name="leaderboard_back_home">返回主界面</string>
+    <string name="leaderboard_delete_row">删除该行</string>
+    <string name="leaderboard_deleted">已删除</string>
+    <string name="leaderboard_delete_failed">删除失败</string>
+    <string name="leaderboard_achievement_prefix">成就：</string>
+    <string name="leaderboard_achievement_none">暂无成就</string>
 </resources>

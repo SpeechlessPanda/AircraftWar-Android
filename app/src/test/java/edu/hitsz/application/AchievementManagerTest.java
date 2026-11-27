@@ -24,10 +24,10 @@ class AchievementManagerTest {
     @Test
     void summaryShowsDisplayNamesOrEmptyText() {
         AchievementManager manager = new AchievementManager();
-        assertEquals("No achievements unlocked", manager.summary());
+        assertEquals("暂无成就", manager.summary());
 
         manager.unlock(Achievement.FIRST_BOSS_DOWN);
 
-        assertEquals("First Boss Down", manager.summary());
+        assertEquals("首杀 Boss", manager.summary());
     }
 }
