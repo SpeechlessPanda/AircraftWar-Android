@@ -75,6 +75,23 @@ public abstract class AbstractAircraft extends AbstractFlyingObject implements P
         return hp;
     }
 
+    public int getMaxHp() {
+        return maxHp;
+    }
+
+    /**
+     * 当前血量占比，取值 0..1。
+     * <p>
+     * 放在 Model 而不是绘制代码里：它是纯函数，能用 JVM 单测锁住；
+     * 同时在这里兜住 {@code maxHp <= 0} 的除零情况，View 不必再判边界。
+     */
+    public float getHpRatio() {
+        if (maxHp <= 0) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(1f, (float) hp / maxHp));
+    }
+
     public void increaseHp(int increase) {
         hp += increase;
         if (hp > maxHp) {

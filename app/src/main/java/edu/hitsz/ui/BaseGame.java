@@ -6,12 +6,15 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
+import edu.hitsz.aircraft.AbstractAircraft;
+import edu.hitsz.aircraft.BossEnemy;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameEvent;
 import edu.hitsz.basic.AbstractFlyingObject;
@@ -69,11 +72,30 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     /** 一帧的目标间隔，取自引擎的固定步长。 */
     private static final long FRAME_INTERVAL_MILLIS = Game.FRAME_INTERVAL_MILLIS;
 
+    /** 血条宽度占机身宽度的比例。 */
+    private static final float HEALTH_BAR_WIDTH_RATIO = 0.9f;
+    /** 普通血条高度（世界像素）。 */
+    private static final float HEALTH_BAR_HEIGHT = 5f;
+    /** 血条与机身上缘的间距（世界像素）。 */
+    private static final float HEALTH_BAR_GAP = 6f;
+    /** 贴顶时的最小 y：出生点在最上方，不放这一手会被 clipRect 裁掉。 */
+    private static final float HEALTH_BAR_MIN_TOP = 2f;
+    /** Boss 通栏条高度（世界像素）：比普通血条厚 5 倍，远看也能读出剩余血量。 */
+    private static final float BOSS_BAR_HEIGHT = 30f;
+    /** 血条填充色：红。 */
+    private static final int HEALTH_BAR_FILL_COLOR = 0xFFE24B4A;
+    /** 血条底盘色：40% 黑，保证亮背景上也看得清。 */
+    private static final int HEALTH_BAR_BACK_COLOR = 0x66000000;
+
     private final SurfaceHolder holder;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect sourceRect = new Rect();
     private final Rect targetRect = new Rect();
+    /** 血条绘制复用：每帧不分配新对象。 */
+    private final RectF healthBarRect = new RectF();
+    private final Paint healthBarBackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint healthBarFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private Thread drawThread;
     /** 绘制标志位：surfaceDestroyed 置 false，run() 循环据此退出。 */
@@ -101,6 +123,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         setFocusable(true);
         textPaint.setTypeface(Typeface.DEFAULT_BOLD);
         textPaint.setTextSize(22f);
+        healthBarBackPaint.setColor(HEALTH_BAR_BACK_COLOR);
+        healthBarFillPaint.setColor(HEALTH_BAR_FILL_COLOR);
         soundPool = new MySoundPool(context);
         mediaPlayer = new MyMediaPlayer(context);
     }
@@ -304,11 +328,13 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         drawBackground(canvas, current);
         drawObjects(canvas, current.getEnemyBullets());
         drawObjects(canvas, current.getHeroBullets());
-        drawObjects(canvas, current.getEnemyAircrafts());
+        drawEnemyAircrafts(canvas, current.getEnemyAircrafts());
         drawObjects(canvas, current.getProps());
         drawSprite(canvas, current.getHeroAircraft().getImage(),
                 current.getHeroAircraft().getLocationX(), current.getHeroAircraft().getLocationY());
         drawScoreAndLife(canvas, current);
+        // 通栏条最后画：保证不被机体、道具或英雄机盖住。
+        drawBossHealthBar(canvas, current);
 
         canvas.restore();
     }
@@ -336,6 +362,67 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     private void drawObjects(Canvas canvas, List<? extends AbstractFlyingObject> objects) {
         for (AbstractFlyingObject object : objects) {
             drawSprite(canvas, object.getImage(), object.getLocationX(), object.getLocationY());
+        }
+    }
+
+    /**
+     * 敌机：先画机身，紧跟着画它自己的血条。
+     * <p>
+     * 顺序不能反：若等所有机身画完再统一画条，后画的敌机会盖住前面敌机的血条。
+     * Boss 不在这里画条，它的血量统一显示在屏幕底部的通栏条上。
+     */
+    private void drawEnemyAircrafts(Canvas canvas, List<AbstractAircraft> enemies) {
+        for (AbstractAircraft enemy : enemies) {
+            drawSprite(canvas, enemy.getImage(), enemy.getLocationX(), enemy.getLocationY());
+            if (!(enemy instanceof BossEnemy)) {
+                drawHealthBar(canvas, enemy);
+            }
+        }
+    }
+
+    /**
+     * 普通敌机血条：红色细长胶囊，位于机身上方，满血不显示。
+     * <p>
+     * 出生点贴近屏幕顶部时机身上方没有空间，这里把条下压到世界内（可能压在机沿上），
+     * 而不是翻到机身下方——位置保持一致，玩家不会觉得条忽上忽下。
+     * 血条是从 {@code hp / maxHp} 每帧算出来的，敌机消失后自然不再绘制，
+     * 不需要额外的清理逻辑。
+     */
+    private void drawHealthBar(Canvas canvas, AbstractAircraft enemy) {
+        float ratio = enemy.getHpRatio();
+        if (ratio >= 1f) {
+            return;
+        }
+        float width = enemy.getWidth() * HEALTH_BAR_WIDTH_RATIO;
+        float height = HEALTH_BAR_HEIGHT;
+        float left = enemy.getLocationX() - width / 2f;
+        // 敌机中心可以贴到世界左右边缘，血条要夹进来，避免半截被裁掉。
+        left = Math.max(0f, Math.min(left, World.WIDTH - width));
+        float top = enemy.getLocationY() - enemy.getHeight() / 2f - HEALTH_BAR_GAP - height;
+        top = Math.max(top, HEALTH_BAR_MIN_TOP);
+
+        float radius = height / 2f;
+        healthBarRect.set(left, top, left + width, top + height);
+        canvas.drawRoundRect(healthBarRect, radius, radius, healthBarBackPaint);
+        healthBarRect.set(left, top, left + width * ratio, top + height);
+        canvas.drawRoundRect(healthBarRect, radius, radius, healthBarFillPaint);
+    }
+
+    /**
+     * Boss 通栏血条：贴世界底边、覆盖整个宽度，Boss 一出现就显示（含满血）。
+     */
+    private void drawBossHealthBar(Canvas canvas, Game current) {
+        for (AbstractAircraft aircraft : current.getEnemyAircrafts()) {
+            if (!(aircraft instanceof BossEnemy)) {
+                continue;
+            }
+            float ratio = aircraft.getHpRatio();
+            float top = World.HEIGHT - BOSS_BAR_HEIGHT;
+            healthBarRect.set(0f, top, World.WIDTH, World.HEIGHT);
+            canvas.drawRect(healthBarRect, healthBarBackPaint);
+            healthBarRect.set(0f, top, World.WIDTH * ratio, World.HEIGHT);
+            canvas.drawRect(healthBarRect, healthBarFillPaint);
+            return;
         }
     }
 
