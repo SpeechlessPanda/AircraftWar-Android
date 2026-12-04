@@ -32,8 +32,10 @@ import edu.hitsz.ui.LeaderboardView;
 import java.util.List;
 
 /**
- * 游戏与排行榜的宿主 Activity。难度页已独立为 {@link DifficultyActivity}，
- * 本类由它通过 Intent 启动，并接住传来的难度字符串。
+ * @brief 游戏与排行榜的宿主 Activity。
+ * <p>
+ * 难度页已独立为 {@link DifficultyActivity}，本类由它通过 {@link android.content.Intent}
+ * 启动，并接住传来的难度字符串。
  * <p>
  * 游戏页结构（XML 见 {@code hud_bar.xml} / {@code pause_dialog.xml}）：
  * <pre>
@@ -51,44 +53,77 @@ import java.util.List;
  * {@code mainHandler.post(...)} 回主线程执行，子线程不碰任何 View。
  * <p>
  * MVC 角色（知识点5）：本类是 <b>Controller</b>。View 不直接调 Model——
- * {@link BaseGame} 只通过 {@link BaseGame.Host} 把"该走一帧了"和触摸坐标交回本类，
+ * {@link BaseGame} 只通过 {@link BaseGame.Host} 把“该走一帧了”和触摸坐标交回本类，
  * 由本类调 {@code Game.tick()} / {@code moveHeroTo()}；排行榜数据也由本类查询后
  * 再传给 {@code LeaderboardView}。
  */
 public class MainActivity extends Activity implements Game.GameOverListener,
         LeaderboardView.Listener, BaseGame.Host {
 
+    /** @brief 日志标签。 */
     private static final String TAG = "AircraftWar";
 
+    /** @brief 偏好文件名，与用户名、开发者开关共用。 */
     private static final String PREFS_NAME = PlayerNameStore.PREFS_NAME;
+    /** @brief 静音开关在偏好文件里的键。 */
     private static final String PREF_MUTED = "music_muted";
-    /** 旧版记录（用户名固定 "Player"）只清一次，避免每次启动误删新记录。 */
+    /** @brief 旧版记录（用户名固定 "Player"）只清一次，避免每次启动误删新记录。 */
     private static final String PREF_LEGACY_CLEARED = "legacy_scores_cleared";
-    /** 静音时图标调暗到这个 alpha，配合斜杠图标表示"已关闭"。 */
+    /** @brief 静音时图标调暗到这个 alpha，配合斜杠图标表示“已关闭”。 */
     private static final int ICON_ALPHA_MUTED = 110;
 
+    /** @brief 页面根容器。 */
     private FrameLayout root;
+    /** @brief 游戏画面。 */
     private BaseGame baseGame;
+    /** @brief 当前对局，跨线程读写，因此声明为 {@code volatile}。 */
     private volatile Game currentGame;
 
-    /** 静音状态：由 Controller 持有，开新局时下发给 BaseGame，并写入偏好。 */
+    /** @brief 静音状态：由 Controller 持有，开新局时下发给 BaseGame，并写入偏好。 */
     private boolean muted;
 
-    /** 拖动状态：按下时记录“手指与飞机中心”的偏移，移动时按偏移换算目标位置。 */
+    /** @brief 是否正在拖动。 */
     private boolean dragging;
+    /** @brief 按下时手指与飞机中心的横向偏移。 */
     private int dragOffsetX;
+    /** @brief 按下时手指与飞机中心的纵向偏移。 */
     private int dragOffsetY;
 
-    /** 排行榜页当前实例；删除记录后由 Controller 重新查询并把新列表传回去。 */
+    /** @brief 排行榜页当前实例；删除记录后由 Controller 重新查询并把新列表传回去。 */
     private LeaderboardView leaderboardView;
+    /** @brief 排行榜页对应的难度。 */
     private String leaderboardDifficulty;
 
+    /** @brief HUD 上的暂停按钮。 */
     private ImageView pauseButton;
+    /** @brief HUD 上的音乐开关。 */
     private ImageView musicButton;
+    /** @brief 暂停弹窗。 */
     private View pauseLayer;
 
+    /**
+     * @brief 主线程 Handler。
+     * <p>
+     * 结束回调来自绘制线程，必须靠它把切页动作投递回主线程。
+     * {@code Looper.getMainLooper()} 保证消息排进 UI 线程的消息队列。
+     */
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    /**
+     * @brief 初始化资源、世界尺寸，并按 Intent 里的难度开局。
+     * <p>
+     * 顺序有严格依赖：
+     * <ol>
+     *   <li>{@code World.fitToScreen} 必须在任何游戏对象创建之前完成，
+     *       因为英雄机初始位置与敌机出界判定都读 {@code World.HEIGHT}。
+     *       这里按“游戏区”而不是整屏计算，顶部 HUD 吃掉的那条高度要减掉。</li>
+     *   <li>存储工厂、存储目录、图片表也必须在创建对局之前准备好。</li>
+     *   <li>最后读 Intent 的难度，缺失时直接 {@code finish()}：
+     *       没有难度就没有对局可开，留在空白页没有意义。</li>
+     * </ol>
+     *
+     * @param savedInstanceState 系统恢复的状态，本页不使用
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -131,6 +166,21 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // 页面切换（全部在主线程）
     // ***********************
 
+    /**
+     * @brief 创建游戏页并开一局。
+     * <p>
+     * 先 {@link #stopCurrentGame()} 再清空根容器：本方法可能因为重开一局、
+     * 切换难度而被再次调用，旧的对局与音频必须先释放，否则会出现两个绘制线程
+     * 同时往一块 Surface 上画。
+     * <p>
+     * 视图树按“垂直线性布局 + 固定高度 HUD + 权重 1 的游戏区”搭建。
+     * 暂停弹窗挂在游戏区里，所以它盖不住 HUD，暂停按钮在弹窗打开时仍然可点。
+     * <p>
+     * 对局创建放在视图搭好之后：{@code GameFactory} 会读玩家名与开发者开关，
+     * 而 {@link BaseGame#setGame} 需要视图已经存在才能播 BGM。
+     *
+     * @param difficulty 难度字符串
+     */
     private void startGame(String difficulty) {
         stopCurrentGame();
         root.removeAllViews();
@@ -156,6 +206,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         column.addView(hud, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, hudHeight));
+        // 高度 0 + weight 1：游戏区吃掉除 HUD 之外的全部剩余空间。
         column.addView(gameArea, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(column, matchParent());
@@ -170,6 +221,16 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         Log.i(TAG, "game started: " + difficulty);
     }
 
+    /**
+     * @brief 切到排行榜页并展示指定难度的成绩。
+     * <p>
+     * 先停掉对局与音频，再清空根容器。成绩已在 {@code Game} 阵亡时写入，
+     * 这里只查询不写入：查询由 Controller 发起，View 只接收结果
+     * （MVC 第③④步）。
+     *
+     * @param difficulty         难度字符串
+     * @param achievementSummary 本局成就摘要
+     */
     private void showLeaderboard(String difficulty, String achievementSummary) {
         stopCurrentGame();
         root.removeAllViews();
@@ -180,13 +241,28 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         leaderboardView.show(difficulty, queryRecords(difficulty), achievementSummary);
     }
 
+    /**
+     * @brief 查询某个难度的排行榜。
+     * <p>
+     * 每次新建一个 DAO 而不是缓存：DAO 本身很轻，SQLite 实现内部共享同一个
+     * {@code RankDbHelper}，文件实现只拼一个路径。反而缓存会带来“切难度后
+     * 还用旧 DAO”的风险。
+     *
+     * @param difficulty 难度字符串
+     * @return 已排序的记录列表
+     */
     private static List<ScoreRecord> queryRecords(String difficulty) {
         return ScoreRecordDaoFactory.create(difficulty).getAllSorted();
     }
 
     /**
+     * @brief 一次性清理旧版成绩文件。
+     * <p>
      * 旧版记录的用户名是固定的 "Player"，与新版用户自己设置的名字语义不同。
      * 只清一次：清完置位，之后不再执行，否则会把新记录也删掉。
+     * <p>
+     * 标记写在偏好文件里，而不是写进数据库或文件本身，因为清理动作发生在
+     * 存储目录确定之后、图片表初始化之前，此时还没有 DAO。
      */
     private void clearLegacyScoresOnce() {
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -198,6 +274,15 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         Log.i(TAG, "legacy score files cleared: " + deleted);
     }
 
+    /**
+     * @brief 停止当前对局并释放所有页面级资源。
+     * <p>
+     * 释放顺序是反着来的：先停 Model，再解绑 View 的对局（这会停 BGM），
+     * 然后停绘制线程、释放音频。先停 Model 保证绘制线程不会在收尾过程中
+     * 再推进一帧、再产生事件。
+     * <p>
+     * 方法可以重复调用，所有字段都判空后置空，因此重复调用不会重复释放。
+     */
     private void stopCurrentGame() {
         if (currentGame != null) {
             currentGame.stop();
@@ -220,6 +305,9 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // HUD
     // ***********************
 
+    /**
+     * @brief 给 HUD 上的按钮绑点击回调。
+     */
     private void bindHud() {
         pauseButton.setOnClickListener(v -> togglePause());
         musicButton.setOnClickListener(v -> toggleMusic());
@@ -229,7 +317,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 暂停 / 继续。暂停时按钮图标换成播放三角并变亮，表示"处于暂停态、点它继续"。
+     * @brief 暂停 / 继续。
+     * <p>
+     * 暂停时按钮图标换成播放三角并变亮，表示“处于暂停态、点它继续”。
+     * 这里只改 Model 的暂停标志与弹窗可见性，不碰绘制线程——线程继续跑，
+     * 只是每帧的 {@code tick()} 会提前返回，画面因此停在最后一帧。
      */
     private void togglePause() {
         if (currentGame == null) {
@@ -245,6 +337,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         refreshHudIcons();
     }
 
+    /**
+     * @brief 切换静音，并把状态写进偏好。
+     * <p>
+     * 同时作用于 BGM 与音效；写入用 {@code apply()} 异步落盘，不阻塞点击。
+     */
     private void toggleMusic() {
         muted = !muted;
         if (baseGame != null) {
@@ -257,6 +354,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         refreshHudIcons();
     }
 
+    /**
+     * @brief 按当前状态刷新 HUD 图标。
+     * <p>
+     * 暂停图标取决于对局是否暂停，音乐图标取决于 Controller 的静音字段。
+     * 两处都用三元表达式在两个资源之间选一个，保证每次刷新都会显式设置，
+     * 不会残留上一次的图标。
+     */
     private void refreshHudIcons() {
         if (pauseButton == null) {
             return;
@@ -275,6 +379,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // 回调
     // ***********************
 
+    /**
+     * @brief 返回主界面。
+     * <p>
+     * 主页已独立为 {@link DifficultyActivity}，本页退出即可回到它。
+     * 不能再用旧的“动态构建难度页”做法：那条路径只在没有 Intent 难度的
+     * 兜底场景里出现，正常流程不会走到。
+     */
     @Override
     public void onBackToMenu() {
         // 主页已独立为 DifficultyActivity，本页退出即可回到它。
@@ -289,7 +400,10 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // ***********************
 
     /**
-     * 绘制线程每帧回调一次。Model 的推进只在这里发生，View 不直接调 tick()。
+     * @brief 绘制线程每帧回调一次。
+     * <p>
+     * Model 的推进只在这里发生，View 不直接调 {@code tick()}。先取局部变量
+     * 再判空，避免判空与调用之间 {@code currentGame} 被主线程置空。
      */
     @Override
     public void onFrame() {
@@ -300,8 +414,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 手指按下：只记录“手指与飞机中心”的偏移，<b>不移动飞机</b>。
-     * 这样轻点屏幕不会让飞机瞬移，按住拖动才跟手。
+     * @brief 手指按下：只记录“手指与飞机中心”的偏移，<b>不移动飞机</b>。
+     * <p>
+     * 这样轻点屏幕不会让飞机瞬移，按住拖动才跟手。偏移量的符号是
+     * “飞机坐标减手指坐标”，之后用“手指坐标加偏移”就能还原目标位置。
+     *
+     * @param x 按下点世界 x 坐标
+     * @param y 按下点世界 y 坐标
      */
     @Override
     public void onTouchDown(int x, int y) {
@@ -317,8 +436,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 手指拖动：目标位置 = 手指位置 + 按下时的偏移。
-     * 夹边界时按飞机半宽计算，避免贴边时半个机身跑出世界。
+     * @brief 手指拖动：目标位置 = 手指位置 + 按下时的偏移。
+     * <p>
+     * 夹边界时按飞机半宽计算，避免贴边时半个机身跑出世界。飞机的
+     * 宽高来自图片尺寸，因此夹取范围会随素材变化自动调整。
+     *
+     * @param x 拖动点世界 x 坐标
+     * @param y 拖动点世界 y 坐标
      */
     @Override
     public void onTouchMove(int x, int y) {
@@ -334,12 +458,25 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         game.moveHeroTo(targetX, targetY);
     }
 
+    /**
+     * @brief 手指抬起，结束拖动状态。
+     */
     @Override
     public void onTouchUp() {
         dragging = false;
     }
 
-    /** 把值夹到 [min, max]；min > max 时取两者中点（飞机比世界还大的极端情况）。 */
+    /**
+     * @brief 把值夹到 {@code [min, max]}。
+     * <p>
+     * {@code min > max} 时取两者中点：这是飞机比世界还大的极端情况，
+     * 此时没有合法区间，取中点至少保证飞机居中而不是贴边。
+     *
+     * @param value 原始值
+     * @param min   下限
+     * @param max   上限
+     * @return 夹取后的值
+     */
     private static int clamp(int value, int min, int max) {
         if (min > max) {
             return (min + max) / 2;
@@ -348,8 +485,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 排行榜行内 × 被点击。删除与重新查询都在 Controller 侧完成，
-     * 再把新列表交回 View 刷新（View 不持有 DAO）。
+     * @brief 排行榜行内 × 被点击。
+     * <p>
+     * 删除与重新查询都在 Controller 侧完成，再把新列表交回 View 刷新
+     * （View 不持有 DAO）。删除结果用 Toast 反馈，失败时也能看出是名次越界
+     * 还是其他原因。
+     *
+     * @param rank 名次，从 1 开始
      */
     @Override
     public void onDeleteRequested(int rank) {
@@ -365,8 +507,16 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * 排行榜「＋ 添加记录」被点击。写库与重新查询都在 Controller 侧，
-     * 写成功后把新列表交回 View 刷新（Adapter 的 notifyDataSetChanged 在 View 内）。
+     * @brief 排行榜「＋ 添加记录」被点击。
+     * <p>
+     * 写库与重新查询都在 Controller 侧，写成功后把新列表交回 View 刷新
+     * （Adapter 的 {@code notifyDataSetChanged} 在 View 内）。
+     * <p>
+     * 这里的分数是玩家手工输入的，不是本局成绩，因此直接构造
+     * {@link ScoreRecord#ofNow(String, int)}。
+     *
+     * @param playerName 已清洗的玩家名
+     * @param score      已校验的分数
      */
     @Override
     public void onAddRequested(String playerName, int score) {
@@ -379,6 +529,17 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         leaderboardView.updateRecords(dao.getAllSorted());
     }
 
+    /**
+     * @brief 一局结束，切到排行榜页。
+     * <p>
+     * 回调来自绘制线程，必须切回主线程再改 View。用 {@code post} 而不是
+     * {@code runOnUiThread}：这里明确知道用的是主线程 Looper 的 Handler，
+     * 与页面生命周期无关，页面正在销毁时也不会丢消息。
+     *
+     * @param difficulty         难度
+     * @param score              最终得分
+     * @param achievementSummary 成就摘要
+     */
     @Override
     public void onGameOver(String difficulty, int score, String achievementSummary) {
         // 来自绘制线程：必须切回主线程再改 View。
@@ -389,6 +550,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // 生命周期
     // ***********************
 
+    /**
+     * @brief 退到后台：停止推进与绘制。
+     * <p>
+     * 不停音频，因为 {@code BaseGame.surfaceDestroyed} 会处理挂起；这里只保证
+     * 逻辑与绘制不空转耗电。注意调的是 {@code stop()} 而不是 {@code pause()}：
+     * 切后台不是玩家主动暂停，回来时应当自动继续。
+     */
     @Override
     protected void onPause() {
         super.onPause();
@@ -401,6 +569,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         }
     }
 
+    /**
+     * @brief 回到前台：恢复推进。
+     * <p>
+     * {@code surfaceCreated} 会重新拉起绘制线程，这里只恢复“运行”标志。
+     * 不动 {@code paused}：暂停中的对局回来后仍然是暂停的，这是玩家主动
+     * 选择的状态，不该被生命周期覆盖。
+     */
     @Override
     protected void onResume() {
         super.onResume();
@@ -411,6 +586,9 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         }
     }
 
+    /**
+     * @brief 页面销毁：释放对局与音频。
+     */
     @Override
     protected void onDestroy() {
         // 音频资源随 BaseGame 一起释放（见 stopCurrentGame）。
@@ -418,6 +596,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         super.onDestroy();
     }
 
+    /**
+     * @brief 生成匹配父容器的布局参数。
+     *
+     * @return 宽高都匹配父容器的参数
+     */
     private static FrameLayout.LayoutParams matchParent() {
         return new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);

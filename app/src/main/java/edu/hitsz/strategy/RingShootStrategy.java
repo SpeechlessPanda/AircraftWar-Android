@@ -10,14 +10,31 @@ import java.util.LinkedList;
 import java.util.List;
 
 /**
- * 环形射击策略，通常给 Boss 或强化火力状态使用。
+ * @brief 环形射击策略：子弹向四周均匀铺开，通常给 Boss 或强化火力使用。
+ * <p>
+ * 实现方式是把整个圆周等分成 {@code shootNum} 份，第 {@code i} 发子弹占角度
+ * {@code 2πi / shootNum}，再用余弦和正弦把角度换算成横向、纵向速度。
+ * 这是极坐标到直角坐标的标准换算法：单位圆上角度 θ 对应的点就是
+ * {@code (cos θ, sin θ)}，乘上基础速度就得到速度向量。
+ * <p>
+ * 环射的子弹没有“向前”的概念，因此这里不使用飞机的 {@code direction}，
+ * 直接用屏幕坐标系：角度 0 指向右，π/2 指向下。
  */
 public class RingShootStrategy implements ShootStrategy {
 
+    /** @brief 一整圈弧度。 */
     private static final double TWO_PI = Math.PI * 2;
+    /** @brief 英雄机环射的基础速度。 */
     private static final int HERO_BASE_SPEED = 8;
+    /** @brief 敌机环射的基础速度。 */
     private static final int ENEMY_BASE_SPEED = 5;
 
+    /**
+     * @brief 生成环形弹幕。
+     *
+     * @param aircraft 发射者
+     * @return 新生成的子弹列表，长度为 {@code aircraft.getShootNum()}
+     */
     @Override
     public List<BaseBullet> shoot(AbstractAircraft aircraft) {
         List<BaseBullet> bullets = new LinkedList<>();
