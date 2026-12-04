@@ -68,7 +68,7 @@ app/src/main/java/edu/hitsz/
 │   └── GameEvent.java         事件枚举：命中 / 道具 / Boss / 结束，供 View 出声
 ├── basic/                     飞行对象基类、逻辑世界尺寸 World
 ├── bullet/                    英雄子弹、敌机子弹
-├── dao/                       排行榜记录与文本持久化
+├── dao/                       排行榜记录、SQLite 与文本持久化、DAO 工厂
 ├── factory/                   敌机与道具工厂
 ├── music/                     音频实现：MySoundPool（音效）+ MyMediaPlayer（BGM）
 ├── platform/                  Android 实现：图片解码、用户名存储
@@ -125,10 +125,18 @@ app/src/main/res/
 
 ## 排行榜存储
 
-成绩写到应用私有目录 `files/scores/records-{easy,normal,hard}.txt`，每行格式：
+排行榜数据存放在应用私有目录 `databases/rank.db`（SQLite），单表 `rank`，列为 `_id / name / score / time / difficulty`。三档难度共用一张表，靠 `difficulty` 列隔离；`(difficulty, score DESC)` 上有索引，排序由 SQL 的 `ORDER BY` 完成，不再把全表读进内存。卸载应用会一并清除。
 
-```
-玩家名,分数,yyyy-MM-dd HH:mm:ss
-```
+数据库层三个类：
 
-三档难度各一个文件，互不影响。卸载应用会一并清除。
+| 类 | 职责 |
+|---|---|
+| `dao/RankDbHelper` | `SQLiteOpenHelper` 单例，`onCreate` 建表与索引，`onUpgrade` 重建表 |
+| `dao/SqliteScoreRecordDao` | `ScoreRecordDao` 的 SQLite 实现：`insert` / `query` / `delete`，按名次删除用 `1 OFFSET n` 直达目标行 |
+| `dao/ScoreRecordDaoFactory` | 存储接缝：界面层 `install(context)` 之后返回 SQLite 实现；未安装时回落到文本文件实现 |
+
+`MainActivity.onCreate` 里调用 `ScoreRecordDaoFactory.install(this)`，因此应用运行时写的是 SQLite；JVM 单测不安装 Context，`Game` 拿到的仍是 `FileScoreRecordDao`——`android.database` 在本地单测里只有抛异常的桩，无法真正执行 SQL。两种实现共用同一个 `ScoreRecordDao` 接口，所以 `Game` 与排行榜页面都不知道自己在用哪种介质。
+
+排行榜页支持三项操作：`ListView` + `BaseAdapter` 展示（第一名金色高亮）、行末 `×` 按名次删除、底部「＋ 添加记录」手工写一条。
+
+设备侧验证与证据见 `evidence/README.md`。

@@ -3,16 +3,20 @@ package edu.hitsz.ui;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import edu.hitsz.R;
 import edu.hitsz.application.ImageManager;
+import edu.hitsz.application.PlayerNameRules;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.render.Sprite;
 
@@ -36,6 +40,12 @@ public class LeaderboardView extends FrameLayout {
 
         /** 请求删除第 rank 名（从 1 开始）；由 Controller 执行后再调 {@link #updateRecords}。 */
         void onDeleteRequested(int rank);
+
+        /**
+         * 请求添加一条记录；由 Controller 写库后把新列表传回 {@link #updateRecords}。
+         * 本类不持有 DAO，也不自己生成 {@link ScoreRecord}。
+         */
+        void onAddRequested(String playerName, int score);
     }
 
     private final Listener listener;
@@ -48,6 +58,8 @@ public class LeaderboardView extends FrameLayout {
 
     private final List<LeaderboardRows.Row> rows = new ArrayList<>();
     private final LeaderboardAdapter adapter;
+
+    private View addRecordLayer;
 
     private String currentDifficulty = "normal";
 
@@ -66,6 +78,67 @@ public class LeaderboardView extends FrameLayout {
         listView.setAdapter(adapter);
 
         findViewById(R.id.leaderboard_back_home).setOnClickListener(v -> listener.onBackToMenu());
+        findViewById(R.id.leaderboard_add_record).setOnClickListener(v -> openAddRecordDialog());
+    }
+
+    /**
+     * 弹出「添加记录」浮层。分数与玩家名的校验在浮层内完成，
+     * 真正写库由 {@link Listener#onAddRequested} 交给 Controller。
+     */
+    private void openAddRecordDialog() {
+        if (addRecordLayer != null) {
+            return;
+        }
+        addRecordLayer = LayoutInflater.from(getContext())
+                .inflate(R.layout.dialog_add_record, this, false);
+        EditText nameInput = addRecordLayer.findViewById(R.id.add_record_name_input);
+        EditText scoreInput = addRecordLayer.findViewById(R.id.add_record_score_input);
+        addRecordLayer.findViewById(R.id.add_record_cancel)
+                .setOnClickListener(v -> dismissAddRecordDialog());
+        addRecordLayer.findViewById(R.id.add_record_confirm).setOnClickListener(v -> {
+            String playerName = PlayerNameRules.sanitize(textOf(nameInput));
+            if (!PlayerNameRules.isUsable(playerName)) {
+                Toast.makeText(getContext(), R.string.leaderboard_add_name_required,
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Integer score = parseScore(textOf(scoreInput));
+            if (score == null) {
+                Toast.makeText(getContext(), R.string.leaderboard_add_score_invalid,
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dismissAddRecordDialog();
+            listener.onAddRequested(playerName, score);
+        });
+        addView(addRecordLayer);
+        nameInput.requestFocus();
+    }
+
+    private void dismissAddRecordDialog() {
+        if (addRecordLayer == null) {
+            return;
+        }
+        removeView(addRecordLayer);
+        addRecordLayer = null;
+    }
+
+    private static String textOf(EditText input) {
+        CharSequence text = input.getText();
+        return text == null ? "" : text.toString().trim();
+    }
+
+    /** 空串或非数字都返回 null；负数与超过 int 的值同样不可用。 */
+    private static Integer parseScore(String raw) {
+        if (raw.isEmpty()) {
+            return null;
+        }
+        try {
+            int score = Integer.parseInt(raw);
+            return score < 0 ? null : score;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

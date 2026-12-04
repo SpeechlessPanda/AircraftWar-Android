@@ -65,16 +65,26 @@ public class LeaderboardAdapter extends BaseAdapter {
         holder.name.setText(row.getPlayerName());
         holder.score.setText(String.valueOf(row.getScore()));
         holder.time.setText(row.getFormattedTime());
+        // 第一名高亮：换底色并把分数描成金色，复用时必须两个分支都显式设置，
+        // 否则滚动后原先的第一行会把高亮状态带给别的行。
+        boolean firstPlace = row.getRank() == 1;
+        holder.background.setBackgroundResource(
+                firstPlace ? R.drawable.leaderboard_row_bg_first : R.drawable.leaderboard_row_bg);
+        holder.score.setTextColor(firstPlace ? FIRST_PLACE_COLOR : NORMAL_SCORE_COLOR);
         // 名次在排序后就是位置，但用 row.getRank() 更稳妥：复用行时不会绑错名次。
         holder.delete.setOnClickListener(v -> deleteListener.onDelete(row.getRank()));
         return view;
     }
+
+    private static final int FIRST_PLACE_COLOR = 0xFFFFC107;
+    private static final int NORMAL_SCORE_COLOR = 0xFFFFFFFF;
 
     private static final class Holder {
         private final TextView rank;
         private final TextView name;
         private final TextView score;
         private final TextView time;
+        private final View background;
         private final View delete;
 
         Holder(View root) {
@@ -82,6 +92,7 @@ public class LeaderboardAdapter extends BaseAdapter {
             name = root.findViewById(R.id.row_name);
             score = root.findViewById(R.id.row_score);
             time = root.findViewById(R.id.row_time);
+            background = root.findViewById(R.id.row_background);
             delete = root.findViewById(R.id.row_delete);
         }
     }

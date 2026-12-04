@@ -33,6 +33,15 @@
     <string name="leaderboard_delete_row">删除该行</string>
     <string name="leaderboard_deleted">已删除</string>
     <string name="leaderboard_delete_failed">删除失败</string>
+    <string name="leaderboard_add_record">＋ 添加记录</string>
+    <string name="leaderboard_add_title">添加排行榜记录</string>
+    <string name="leaderboard_add_name_hint">玩家名</string>
+    <string name="leaderboard_add_score_hint">分数</string>
+    <string name="leaderboard_add_confirm">保存</string>
+    <string name="leaderboard_add_cancel">取消</string>
+    <string name="leaderboard_add_name_required">请先填写玩家名</string>
+    <string name="leaderboard_add_score_invalid">请填写非负整数分数</string>
+    <string name="leaderboard_add_done">已添加</string>
     <string name="developer_mode_on">开发者模式已开启</string>
     <string name="developer_mode_off">开发者模式已关闭</string>
 </resources>

@@ -45,6 +45,16 @@ public class ScoreRecord {
         return playerName + "," + score + "," + getFormattedTime();
     }
 
+    /**
+     * 从 SQLite 的 name / score / time 三列还原记录。
+     * <p>
+     * 时间列按 {@code yyyy-MM-dd HH:mm:ss} 存文本，与文件格式一致，
+     * 这样两种实现共用同一个时间解析规则，导出的数据也能互相迁移。
+     */
+    public static ScoreRecord fromStored(String playerName, int score, String formattedTime) {
+        return new ScoreRecord(playerName, score, LocalDateTime.parse(formattedTime, FORMATTER));
+    }
+
     public static ScoreRecord fromStorageLine(String line) {
         // 存储格式固定为 玩家名,分数,时间，异常行由 DAO 调用方兜底跳过。
         if (line == null || line.trim().isEmpty()) {

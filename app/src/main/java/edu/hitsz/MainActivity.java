@@ -18,9 +18,9 @@ import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
 import edu.hitsz.aircraft.HeroAircraft;
 import edu.hitsz.basic.World;
-import edu.hitsz.dao.FileScoreRecordDao;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.dao.ScoreRecordDao;
+import edu.hitsz.dao.ScoreRecordDaoFactory;
 import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.DrawableSpriteLoader;
@@ -105,6 +105,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
                 + " hud=" + hudHeight);
 
         // 资源与存储路径必须先于任何游戏对象初始化。
+        // SQLite DAO 需要 Context，因此先注入工厂；ScoreStorage 只服务文件实现与旧数据清理。
+        ScoreRecordDaoFactory.install(this);
         ScoreStorage.setBaseDir(getFilesDir().toPath().resolve("scores"));
         clearLegacyScoresOnce();
         ImageManager.init(new DrawableSpriteLoader(this));
@@ -179,7 +181,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     private static List<ScoreRecord> queryRecords(String difficulty) {
-        return new FileScoreRecordDao(difficulty).getAllSorted();
+        return ScoreRecordDaoFactory.create(difficulty).getAllSorted();
     }
 
     /**
@@ -354,11 +356,26 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         if (leaderboardView == null || leaderboardDifficulty == null) {
             return;
         }
-        ScoreRecordDao dao = new FileScoreRecordDao(leaderboardDifficulty);
+        ScoreRecordDao dao = ScoreRecordDaoFactory.create(leaderboardDifficulty);
         boolean deleted = dao.deleteByRank(rank);
         Toast.makeText(this,
                 deleted ? R.string.leaderboard_deleted : R.string.leaderboard_delete_failed,
                 Toast.LENGTH_SHORT).show();
+        leaderboardView.updateRecords(dao.getAllSorted());
+    }
+
+    /**
+     * 排行榜「＋ 添加记录」被点击。写库与重新查询都在 Controller 侧，
+     * 写成功后把新列表交回 View 刷新（Adapter 的 notifyDataSetChanged 在 View 内）。
+     */
+    @Override
+    public void onAddRequested(String playerName, int score) {
+        if (leaderboardView == null || leaderboardDifficulty == null) {
+            return;
+        }
+        ScoreRecordDao dao = ScoreRecordDaoFactory.create(leaderboardDifficulty);
+        dao.add(ScoreRecord.ofNow(playerName, score));
+        Toast.makeText(this, R.string.leaderboard_add_done, Toast.LENGTH_SHORT).show();
         leaderboardView.updateRecords(dao.getAllSorted());
     }
 

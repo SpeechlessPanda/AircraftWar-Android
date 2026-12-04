@@ -4,9 +4,9 @@ import edu.hitsz.aircraft.*;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.basic.World;
 import edu.hitsz.bullet.BaseBullet;
-import edu.hitsz.dao.FileScoreRecordDao;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.dao.ScoreRecordDao;
+import edu.hitsz.dao.ScoreRecordDaoFactory;
 import edu.hitsz.factory.*;
 import edu.hitsz.prop.AbstractProp;
 import edu.hitsz.prop.BombEffectContext;
@@ -145,7 +145,8 @@ public abstract class Game {
     public Game(String difficulty, GameOverListener gameOverListener) {
         this.difficulty = normalizeDifficulty(difficulty);
         this.backgroundImage = ImageManager.getBackgroundImageForDifficulty(this.difficulty);
-        this.scoreRecordDao = new FileScoreRecordDao(this.difficulty);
+        // 存储介质由工厂决定：应用内注入 Context 后走 SQLite，JVM 单测回落到文本文件。
+        this.scoreRecordDao = ScoreRecordDaoFactory.create(this.difficulty);
         this.gameOverListener = gameOverListener;
         this.achievementManager = new AchievementManager();
         this.enemySpawnCycle = initialEnemySpawnCycle();

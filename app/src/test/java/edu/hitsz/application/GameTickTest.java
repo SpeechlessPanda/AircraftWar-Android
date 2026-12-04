@@ -30,7 +30,8 @@ class GameTickTest {
 
     @BeforeEach
     void redirectStorage() {
-        // Game 构造会直接 new FileScoreRecordDao，必须先把存储指到临时目录。
+        // Game 构造经 ScoreRecordDaoFactory 取 DAO，单测没有 Context 会回落到文件实现，
+        // 所以必须先把文件存储指到临时目录。
         ScoreStorage.setBaseDir(tempDir);
         HeroAircraft.getInstance().resetForNewGame();
     }

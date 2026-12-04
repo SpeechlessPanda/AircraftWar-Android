@@ -123,6 +123,19 @@
         </FrameLayout>
 
         <TextView
+            android:id="@+id/leaderboard_add_record"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/pause_action_primary"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="@string/leaderboard_add_record"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
+
+        <TextView
             android:id="@+id/leaderboard_back_home"
             android:layout_width="match_parent"
             android:layout_height="48dp"
