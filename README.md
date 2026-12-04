@@ -35,7 +35,7 @@ gradlew.bat assembleDebug      # Windows cmd / PowerShell
 
 ```bash
 ./gradlew assembleDebug          # 产物：app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # 单元测试（61 个用例）
+./gradlew testDebugUnitTest      # 单元测试（71 个用例）
 ```
 
 装到设备或模拟器（`adb` 在 Android SDK 的 `platform-tools` 目录）：
@@ -87,7 +87,7 @@ app/src/main/res/
 
 **1. 游戏逻辑必须留在 `application/Game.java` 里，不要下沉到 UI。**
 
-`Game` 不依赖任何 Android 类，因此可以在 JVM 里直接跑单元测试（`app/src/test` 里有 61 个用例覆盖它）。渲染在 `ui/BaseGame`，触摸与每帧节拍经 `BaseGame.Host` 交给 `MainActivity`（Controller），由它调 `Game.tick()` / `moveHeroTo()`；新增玩法逻辑放 `Game`，新增视觉效果放 `BaseGame`。
+`Game` 不依赖任何 Android 类，因此可以在 JVM 里直接跑单元测试（`app/src/test` 里有 71 个用例覆盖它）。渲染在 `ui/BaseGame`，触摸与每帧节拍经 `BaseGame.Host` 交给 `MainActivity`（Controller），由它调 `Game.tick()` / `moveHeroTo()`；新增玩法逻辑放 `Game`，新增视觉效果放 `BaseGame`。
 
 **2. 逻辑坐标宽度固定 512，高度随屏幕比例伸缩，不要写死屏幕像素。**
 
@@ -111,7 +111,7 @@ app/src/main/res/
 ./gradlew testDebugUnitTest
 ```
 
-61 个 JUnit 5 用例，覆盖飞行器、射击策略、敌机与道具工厂、观察者效果、DAO、难度模板、难度成长、计分与成就、排行榜行映射、玩家名清洗，以及引擎的帧契约（`GameTickTest`）与逻辑世界契约（`WorldTest`）。
+71 个 JUnit 5 用例，覆盖飞行器、射击策略、敌机与道具工厂、观察者效果、DAO、难度模板、难度成长、计分与成就、排行榜行映射、玩家名清洗，以及引擎的帧契约（`GameTickTest`）与逻辑世界契约（`WorldTest`）。
 
 **写新测试注意**：Android 单元测试的编译期 bootclasspath 是 `android.jar`，里面**没有** `java.awt` 和 `javax.imageio`。需要读图片尺寸时用 `support/TestAssets`（直接解析 PNG / JPEG 文件结构），不要 `import javax.imageio`，否则编译直接失败。图片表的初始化由 `TestAssetsExtension` 通过 JUnit 5 自动扩展完成，新测试类不必自己调 `ImageManager.init`。
 
