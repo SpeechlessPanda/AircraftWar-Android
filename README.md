@@ -139,4 +139,14 @@ app/src/main/res/
 
 排行榜页支持三项操作：`ListView` + `BaseAdapter` 展示（第一名金色高亮）、行末 `×` 按名次删除、底部「＋ 添加记录」手工写一条。
 
-设备侧验证与证据见 `evidence/README.md`。
+设备侧验证方式（本机截图与导出的数据库不入库，已在 `.gitignore` 忽略 `evidence/`）：
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n edu.hitsz.aircraftwar/edu.hitsz.ui.DifficultyActivity
+# 选难度 → 阵亡进榜 → 用「＋ 添加记录」写入几条
+adb exec-out run-as edu.hitsz.aircraftwar cat databases/rank.db > rank.db
+sqlite3 rank.db "select _id,name,score,time,difficulty from rank order by score desc"
+```
+
+导出的 `rank.db` 应能查到上述写入的记录；`adb shell am force-stop` 后重新进入排行榜，记录仍在。

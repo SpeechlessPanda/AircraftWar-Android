@@ -49,3 +49,6 @@ $RECYCLE.BIN/
 .workbuddy/
 .vscode/
 docs/private/
+
+# ---- 本机验证证据（截图、导出的 .db、logcat）----
+evidence/
