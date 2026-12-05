@@ -71,7 +71,7 @@ public class DifficultyActivity extends Activity {
         findViewById(R.id.settings_gear).setOnClickListener(v -> openSettings());
         findViewById(R.id.difficulty_hero).setOnClickListener(v -> onHeroTapped());
 
-        bindDifficulty(R.id.button_easy, "easy");
+        bindDifficulty(R.id.button_easy, "easy");//将难度字符串easy与button_easy绑定
         bindDifficulty(R.id.button_normal, "normal");
         bindDifficulty(R.id.button_hard, "hard");
     }
@@ -96,9 +96,9 @@ public class DifficultyActivity extends Activity {
                 showNameRequired();
                 return;
             }
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.putExtra(EXTRA_DIFFICULTY, difficulty);
-            startActivity(intent);
+            Intent intent = new Intent(this, MainActivity.class);//写intent，表明从难度页转到游戏页
+            intent.putExtra(EXTRA_DIFFICULTY, difficulty);//填写难度信息difficulty
+            startActivity(intent);//运行intent
         });
         button.setOnTouchListener(DifficultyActivity::pressFeedback);
     }
