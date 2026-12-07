@@ -111,7 +111,7 @@ app/src/main/res/
 ./gradlew testDebugUnitTest
 ```
 
-71 个 JUnit 5 用例，覆盖飞行器、射击策略、敌机与道具工厂、观察者效果、DAO、难度模板、难度成长、计分与成就、排行榜行映射、玩家名清洗，以及引擎的帧契约（`GameTickTest`）与逻辑世界契约（`WorldTest`）。
+142 个 JUnit 5 用例，覆盖飞行器、射击策略、敌机与道具工厂、观察者效果、DAO、难度模板、难度成长、计分与成就、排行榜行映射、玩家名清洗、引擎的帧契约（`GameTickTest`）与逻辑世界契约（`WorldTest`），以及网络层：分片合并与 Top 100 截断、上传冲突重试、断网降级、特殊挑战次数与种子确定性。
 
 **写新测试注意**：Android 单元测试的编译期 bootclasspath 是 `android.jar`，里面**没有** `java.awt` 和 `javax.imageio`。需要读图片尺寸时用 `support/TestAssets`（直接解析 PNG / JPEG 文件结构），不要 `import javax.imageio`，否则编译直接失败。图片表的初始化由 `TestAssetsExtension` 通过 JUnit 5 自动扩展完成，新测试类不必自己调 `ImageManager.init`。
 
@@ -150,3 +150,49 @@ sqlite3 rank.db "select _id,name,score,time,difficulty from rank order by score 
 ```
 
 导出的 `rank.db` 应能查到上述写入的记录；`adb shell am force-stop` 后重新进入排行榜，记录仍在。
+
+## 全服排行榜与特殊挑战
+
+两个功能共用同一套极简网络层，服务端是公开仓库
+[`aircraftwar_network`](https://gitee.com/SpeechlessPanda/aircraftwar_network)。
+
+| 包 | 职责 |
+|---|---|
+| `net/HttpTransport` + `net/UrlConnectionTransport` | 唯一的 HTTP 接缝，测试里可替换成内存实现 |
+| `net/LeaderboardService` | 读榜、上传总榜、读写特殊挑战与次数；冲突重试与降级都在这一层 |
+| `net/Shard` / `net/GlobalLeaderboard` | 分片模型与「并集再截断」的前 100 名合并 |
+| `net/PlayerKey` | 玩家名哈希与分片归属，保证同名玩家落到同一分片 |
+| `platform/LocalBestScores` / `platform/ChallengeStore` | 本机成绩与挑战次数，落在 `SharedPreferences` |
+| `application/ChallengeRules` | 次数、按钮文案、合并规则；纯函数，单测逐条钉住 |
+| `ui/OnlineLeaderboardActivity` / `ui/ChallengeActivity` | 两块页面的 Controller |
+
+**总榜**：`DifficultyActivity` 顶部「全服排行榜」进入，三档难度分标签查看前 100 名，
+当前玩家高亮并在顶部显示「你的排名：第 N 名，X 分」。结算页也有「查看全服总榜」，
+会直接定位到本局难度。
+
+**特殊挑战**：`DifficultyActivity` 顶部「特殊挑战」进入。每天一个种子，敌机生成与
+补给掉落对所有玩家一致；每人最多 3 次，取最高分排名。次数用尽后按钮变成
+「查看挑战榜单」，仍能看自己的成绩与全服榜。
+
+**读取为什么不走 raw 地址**：Gitee 的 `raw` 走 CDN，刚提交的文件约一分钟内会返回旧内容，
+加查询串也绕不开（不同参数可能命中不同副本）。因此读榜优先走 OpenAPI 的读文件接口
+（直读仓库、带 sha），只有没有令牌或被限流时才回落到 raw。这条差异会直接表现为
+「刚上传的成绩榜上没有」，排查时先看这里。
+
+**写入令牌**：`app/build.gradle` 从环境变量 `GITEE_TOKEN` 或本机 `local.properties` 的
+`gitee.token` 注入到 `BuildConfig`，仓库里没有令牌，只有构建出的 APK 有。未配置时
+客户端自动降级为「只能查看榜单」，点上传会提示原因，不会崩溃。`local.properties`
+已被 `.gitignore` 忽略，不要把它提交上来。
+
+**注意**：`OnlineLeaderboardActivity` 与 `ChallengeActivity` 会自行补装
+`ScoreRecordDaoFactory` 与存储目录。它们正常从 `MainActivity` 进入时这件事已由上游做掉，但被 `adb shell am start` 直接拉起时没有，不补会回落到文件实现并尝试写
+进程工作目录而崩溃。
+
+设备侧验证（截图与日志不入库，`evidence/` 已在 `.gitignore`）：
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n edu.hitsz.aircraftwar/edu.hitsz.ui.DifficultyActivity
+# → 全服排行榜：三档标签、参与总榜排名、断网提示
+# → 特殊挑战：开始挑战三次、用尽后的提示、挑战规则浮层
+```
