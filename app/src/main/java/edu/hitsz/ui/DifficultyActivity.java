@@ -90,7 +90,7 @@ public class DifficultyActivity extends Activity {
      */
     private void bindDifficulty(int viewId, String difficulty) {
         TextView button = findViewById(viewId);
-        button.setOnClickListener(v -> {
+        button.setOnClickListener(v -> {//按钮点击就回调
             // 没有用户名就不让进：成绩记录里必须有个能认得出的名字。
             if (!PlayerNameRules.isUsable(PlayerNameStore.load(this))) {
                 showNameRequired();
