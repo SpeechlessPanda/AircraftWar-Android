@@ -8,6 +8,19 @@ android {
 
     defaultConfig {
         applicationId 'edu.hitsz.aircraftwar'
+
+        // 排行榜上传令牌：优先取环境变量 GITEE_TOKEN，其次取 local.properties。
+        // 两者都没有时注入空串，客户端降级为「只能查看榜单」。
+        def uploadToken = System.getenv('GITEE_TOKEN')
+        if (!uploadToken) {
+            def props = new Properties()
+            def localFile = rootProject.file('local.properties')
+            if (localFile.exists()) {
+                localFile.withInputStream { props.load(it) }
+            }
+            uploadToken = props.getProperty('gitee.token', '')
+        }
+        buildConfigField 'String', 'GITEE_TOKEN', '"' + (uploadToken ?: '') + '"'
         // 课程要求：最小 API 级别 30。
         minSdk 30
         targetSdk 35
@@ -18,6 +31,11 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        // 上传令牌从本机 local.properties / 环境变量注入，不写进仓库。
+        buildConfig = true
     }
 
     buildTypes {
@@ -43,4 +61,7 @@ android {
 dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+
+    // 网络与偏好层的测试都跑在纯 JVM 上：Context 用 edu.hitsz.support.FakeContext，
+    // HTTP 用 edu.hitsz.net.FakeGitee。这样测试毫秒级完成，也不引入 Android 运行时依赖。
 }
