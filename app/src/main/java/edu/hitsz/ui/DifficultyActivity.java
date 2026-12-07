@@ -74,6 +74,20 @@ public class DifficultyActivity extends Activity {
         bindDifficulty(R.id.button_easy, "easy");
         bindDifficulty(R.id.button_normal, "normal");
         bindDifficulty(R.id.button_hard, "hard");
+
+        // 联网入口：两个都要求先有用户名，理由与进游戏一致（榜单上要能认出是谁）。
+        findViewById(R.id.button_global_rank).setOnClickListener(v -> {
+            if (!requireName()) {
+                return;
+            }
+            startActivity(new Intent(this, OnlineLeaderboardActivity.class));
+        });
+        findViewById(R.id.button_challenge).setOnClickListener(v -> {
+            if (!requireName()) {
+                return;
+            }
+            startActivity(new Intent(this, ChallengeActivity.class));
+        });
     }
 
     /**
@@ -91,9 +105,7 @@ public class DifficultyActivity extends Activity {
     private void bindDifficulty(int viewId, String difficulty) {
         TextView button = findViewById(viewId);
         button.setOnClickListener(v -> {
-            // 没有用户名就不让进：成绩记录里必须有个能认得出的名字。
-            if (!PlayerNameRules.isUsable(PlayerNameStore.load(this))) {
-                showNameRequired();
+            if (!requireName()) {
                 return;
             }
             Intent intent = new Intent(this, MainActivity.class);
@@ -101,6 +113,22 @@ public class DifficultyActivity extends Activity {
             startActivity(intent);
         });
         button.setOnTouchListener(DifficultyActivity::pressFeedback);
+    }
+
+    /**
+     * @brief 检查用户名，缺失时弹提示并返回 {@code false}。
+     * <p>
+     * 所有「会产生排行榜数据」的入口都必须先过这一关：成绩记录里没有名字
+     * 就无法归到具体玩家，联网榜单也无法把记录合并到同一个人。
+     *
+     * @return 用户名可用时返回 {@code true}
+     */
+    private boolean requireName() {
+        if (PlayerNameRules.isUsable(PlayerNameStore.load(this))) {
+            return true;
+        }
+        showNameRequired();
+        return false;
     }
 
     // ***********************

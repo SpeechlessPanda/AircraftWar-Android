@@ -50,6 +50,14 @@ public class LeaderboardView extends FrameLayout {
         void onBackToMenu();
 
         /**
+         * @brief 去全服总榜页。
+         * <p>
+         * 结算后玩家最想知道的是「我在全服排第几」，把它放在本机榜单下面，
+         * 不用退回主界面再逐层进入。
+         */
+        void onViewGlobal();
+
+        /**
          * @brief 请求删除第 rank 名。
          *
          * @param rank 名次，从 1 开始
@@ -117,6 +125,7 @@ public class LeaderboardView extends FrameLayout {
         listView.setAdapter(adapter);
 
         findViewById(R.id.leaderboard_back_home).setOnClickListener(v -> listener.onBackToMenu());
+        findViewById(R.id.leaderboard_view_global).setOnClickListener(v -> listener.onViewGlobal());
         findViewById(R.id.leaderboard_add_record).setOnClickListener(v -> openAddRecordDialog());
     }
 

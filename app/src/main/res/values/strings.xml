@@ -29,6 +29,7 @@
     <string name="leaderboard_col_score">得分</string>
     <string name="leaderboard_col_time">时间</string>
     <string name="leaderboard_empty">暂无记录</string>
+    <string name="leaderboard_view_global">查看全服总榜</string>
     <string name="leaderboard_back_home">返回主界面</string>
     <string name="leaderboard_delete_row">删除该行</string>
     <string name="leaderboard_deleted">已删除</string>
@@ -44,4 +45,43 @@
     <string name="leaderboard_add_done">已添加</string>
     <string name="developer_mode_on">开发者模式已开启</string>
     <string name="developer_mode_off">开发者模式已关闭</string>
+
+    <!-- 全服排行榜（网络同步） -->
+    <string name="global_title">全服排行榜</string>
+    <string name="global_loading">正在从云端获取成绩…</string>
+    <string name="global_empty">还没有人上榜，来当第一名</string>
+    <string name="global_count">共 %1$d 条成绩，仅显示前 100 名</string>
+    <string name="global_self_rank">你的排名：第 %1$d 名，%2$d 分</string>
+    <string name="global_participate">参与总榜排名</string>
+    <string name="global_uploading">正在上传…</string>
+    <string name="global_refresh">刷新榜单</string>
+    <string name="global_menu_entry">全服排行榜</string>
+    <string name="global_upload_ok">三种模式最好成绩已同步到云端</string>
+    <string name="global_upload_partial">部分模式没有成绩，已跳过</string>
+    <string name="global_upload_no_score">还没有任何成绩可以上传，先玩一局</string>
+    <string name="global_upload_failed">上传失败：%1$s</string>
+    <string name="global_load_failed">获取失败：%1$s</string>
+
+    <!-- 特殊挑战 -->
+    <string name="challenge_entry">特殊挑战</string>
+    <string name="challenge_title">每日特殊挑战</string>
+    <string name="challenge_loading">正在获取今日挑战…</string>
+    <string name="challenge_none">服务器还没有发布挑战，稍后再来看看</string>
+    <string name="challenge_seed">种子 %1$d · %2$s难度</string>
+    <string name="challenge_attempts">剩余挑战次数：%1$d / %2$d</string>
+    <string name="challenge_attempts_exhausted">今日次数已用完，可查看榜单</string>
+    <string name="challenge_start">开始挑战</string>
+    <string name="challenge_start_last">开始挑战（最后一次）</string>
+    <string name="challenge_view_board">查看挑战榜单</string>
+    <string name="challenge_best">我的最好成绩：%1$d 分</string>
+    <string name="challenge_no_best">还没有成绩</string>
+    <string name="challenge_board_title">挑战榜单 · %1$s</string>
+    <string name="challenge_board_title_plain">挑战榜单</string>
+    <string name="challenge_rank_line">第 %1$d 名 · %2$d 分</string>
+    <string name="challenge_consumed">消耗 1 次挑战机会</string>
+    <string name="challenge_applied">今日挑战已生效，祝好运</string>
+    <string name="challenge_rules">挑战规则</string>
+    <string name="challenge_close">关闭</string>
+    <string name="challenge_upload_failed">成绩已保存在本机，上传失败：%1$s</string>
+    <string name="global_uploaded_waiting">成绩已上传，云端同步可能需要约 1 分钟</string>
 </resources>
