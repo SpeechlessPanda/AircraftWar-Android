@@ -113,6 +113,17 @@ app/src/main/res/
 
 142 个 JUnit 5 用例，覆盖飞行器、射击策略、敌机与道具工厂、观察者效果、DAO、难度模板、难度成长、计分与成就、排行榜行映射、玩家名清洗、引擎的帧契约（`GameTickTest`）与逻辑世界契约（`WorldTest`），以及网络层：分片合并与 Top 100 截断、上传冲突重试、断网降级、特殊挑战次数与种子确定性。
 
+View 层另有一组 instrumentation 用例（`app/src/androidTest/java/edu/hitsz/ui/NetworkUiInstrumentedTest.java`），
+跑在真实设备/模拟器上，校验布局 inflate、控件绑定、标签切换与次数文案：
+
+```bash
+./gradlew connectedDebugAndroidTest   # 需要已连接的设备
+```
+
+这里没用 Robolectric：本工程单测是 JUnit 5，而 Robolectric 4.x 只支持 JUnit 4 runner，
+混用会破坏既有用例。`android.useAndroidX=true` 仅为 `androidTestImplementation` 的
+`androidx.test.*` 服务；主 APK 里没有任何 AndroidX 类（可用 `unzip -p … classes*.dex | grep -c androidx` 核验）。
+
 **写新测试注意**：Android 单元测试的编译期 bootclasspath 是 `android.jar`，里面**没有** `java.awt` 和 `javax.imageio`。需要读图片尺寸时用 `support/TestAssets`（直接解析 PNG / JPEG 文件结构），不要 `import javax.imageio`，否则编译直接失败。图片表的初始化由 `TestAssetsExtension` 通过 JUnit 5 自动扩展完成，新测试类不必自己调 `ImageManager.init`。
 
 游戏引擎的测试钩子是包内可见的（如 `enemyAircraftsForTest()`），只在 `edu.hitsz.application` 包里的测试能用，不要在业务代码里调用。
