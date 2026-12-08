@@ -300,7 +300,7 @@ class LeaderboardServiceTest {
     @Test
     void loadChallengeRejectsMalformedDefinition() {
         FakeGitee fake = new FakeGitee();
-        fake.put("challenges/2026/2026-12-07.json", "{\"schema\":1}");
+        fake.put("challenges/2026-12-07.json", "{\"schema\":1}");
 
         NetResult<Challenge> result = service(fake, "").loadChallenge("2026-12-07");
 

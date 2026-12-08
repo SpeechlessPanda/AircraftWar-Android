@@ -41,7 +41,7 @@ class ChallengeRulesTest {
     void attemptsTextShowsRemainingOverLimit() {
         assertEquals("剩余挑战次数：3 / 3", ChallengeRules.attemptsText(0, 3));
         assertEquals("剩余挑战次数：1 / 3", ChallengeRules.attemptsText(2, 3));
-        assertEquals("今日次数已用完，可查看榜单", ChallengeRules.attemptsText(3, 3));
+        assertEquals("本挑战次数已用完，可查看榜单", ChallengeRules.attemptsText(3, 3));
     }
 
     @Test

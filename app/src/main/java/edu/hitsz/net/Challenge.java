@@ -8,8 +8,9 @@ import java.util.Map;
 /**
  * @brief 特殊挑战的定义：种子、难度、补给系数、次数上限。
  * <p>
- * 与仓库的 {@code challenges/<年>/<id>.json} 对应。种子决定整局随机序列，
- * 因此所有玩家在同一挑战下的敌机行为完全一致。
+ * 与仓库的 {@code challenges/<id>.json} 对应。标识是发布时刻的时间戳，
+ * 挑战按「次」发布而不是按天，因此同一天可以有多个挑战。
+ * 种子决定整局随机序列，所以所有玩家在同一挑战下的敌机行为完全一致。
  */
 public final class Challenge {
 
@@ -133,8 +134,7 @@ public final class Challenge {
      * @return 相对路径
      */
     public String shardPath(int index) {
-        String year = id.length() >= 4 ? id.substring(0, 4) : id;
-        return "challenges/" + year + "/" + id + "/shards/" + index + ".json";
+        return "challenges/" + id + "/shards/" + index + ".json";
     }
 
     /**
@@ -144,8 +144,8 @@ public final class Challenge {
      * @return 相对路径
      */
     public static String challengePath(String id) {
-        String year = id.length() >= 4 ? id.substring(0, 4) : id;
-        return "challenges/" + year + "/" + id + ".json";
+        // 不再按年分目录：标识是发布时刻，挑战之间只有先后顺序，没有年度归属。
+        return "challenges/" + id + ".json";
     }
 
     /**

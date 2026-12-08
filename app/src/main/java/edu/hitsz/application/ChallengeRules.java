@@ -73,13 +73,13 @@ public final class ChallengeRules {
      *
      * @param used 已用次数
      * @param max  上限
-     * @return 形如 {@code 剩余挑战次数：2 / 3} 或「今日次数已用完，可查看榜单」
+     * @return 形如 {@code 剩余挑战次数：2 / 3} 或「本挑战次数已用完，可查看榜单」
      */
     public static String attemptsText(int used, int max) {
         int limit = max < 1 ? MAX_ATTEMPTS : max;
         int left = remaining(used, limit);
         if (left <= 0) {
-            return "今日次数已用完，可查看榜单";
+            return "本挑战次数已用完，可查看榜单";
         }
         return "剩余挑战次数：" + left + " / " + limit;
     }

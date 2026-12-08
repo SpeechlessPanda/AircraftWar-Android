@@ -64,12 +64,12 @@
 
     <!-- 特殊挑战 -->
     <string name="challenge_entry">特殊挑战</string>
-    <string name="challenge_title">每日特殊挑战</string>
-    <string name="challenge_loading">正在获取今日挑战…</string>
+    <string name="challenge_title">特殊挑战</string>
+    <string name="challenge_loading">正在获取特殊挑战…</string>
     <string name="challenge_none">服务器还没有发布挑战，稍后再来看看</string>
     <string name="challenge_seed">种子 %1$d · %2$s难度</string>
     <string name="challenge_attempts">剩余挑战次数：%1$d / %2$d</string>
-    <string name="challenge_attempts_exhausted">今日次数已用完，可查看榜单</string>
+    <string name="challenge_attempts_exhausted">本挑战次数已用完，可查看榜单</string>
     <string name="challenge_start">开始挑战</string>
     <string name="challenge_start_last">开始挑战（最后一次）</string>
     <string name="challenge_view_board">查看挑战榜单</string>
@@ -79,7 +79,7 @@
     <string name="challenge_board_title_plain">挑战榜单</string>
     <string name="challenge_rank_line">第 %1$d 名 · %2$d 分</string>
     <string name="challenge_consumed">消耗 1 次挑战机会</string>
-    <string name="challenge_applied">今日挑战已生效，祝好运</string>
+    <string name="challenge_applied">挑战已生效，祝好运</string>
     <string name="challenge_rules">挑战规则</string>
     <string name="challenge_close">关闭</string>
     <string name="challenge_upload_failed">成绩已保存在本机，上传失败：%1$s</string>
