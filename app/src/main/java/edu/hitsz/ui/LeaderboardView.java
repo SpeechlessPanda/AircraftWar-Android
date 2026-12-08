@@ -4,19 +4,16 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import edu.hitsz.R;
 import edu.hitsz.application.ImageManager;
-import edu.hitsz.application.PlayerNameRules;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.render.Sprite;
 
@@ -63,14 +60,6 @@ public class LeaderboardView extends FrameLayout {
          * @param rank 名次，从 1 开始
          */
         void onDeleteRequested(int rank);
-
-        /**
-         * @brief 请求添加一条记录。
-         *
-         * @param playerName 已清洗过的玩家名
-         * @param score      已校验过的分数
-         */
-        void onAddRequested(String playerName, int score);
     }
 
     /** @brief 宿主提供的回调实现。 */
@@ -92,8 +81,6 @@ public class LeaderboardView extends FrameLayout {
     /** @brief 列表适配器。 */
     private final LeaderboardAdapter adapter;
 
-    /** @brief 「添加记录」浮层，{@code null} 表示未打开。 */
-    private View addRecordLayer;
 
     /** @brief 当前难度，决定背景与标题。 */
     private String currentDifficulty = "normal";
@@ -126,89 +113,6 @@ public class LeaderboardView extends FrameLayout {
 
         findViewById(R.id.leaderboard_back_home).setOnClickListener(v -> listener.onBackToMenu());
         findViewById(R.id.leaderboard_view_global).setOnClickListener(v -> listener.onViewGlobal());
-        findViewById(R.id.leaderboard_add_record).setOnClickListener(v -> openAddRecordDialog());
-    }
-
-    /**
-     * @brief 弹出「添加记录」浮层。
-     * <p>
-     * 校验分两步：玩家名先清洗再判断是否可用，分数单独解析。两步都在浮层内完成，
-     * 只有都合法才关闭浮层并把数据交给 Controller。
-     * <p>
-     * 分数用 {@code Integer} 而不是 {@code int} 接收解析结果，
-     * 因为 {@code null} 正好表示“解析失败”，比用一个特殊值（如 -1）更清楚。
-     */
-    private void openAddRecordDialog() {
-        if (addRecordLayer != null) {
-            return;
-        }
-        addRecordLayer = LayoutInflater.from(getContext())
-                .inflate(R.layout.dialog_add_record, this, false);
-        EditText nameInput = addRecordLayer.findViewById(R.id.add_record_name_input);
-        EditText scoreInput = addRecordLayer.findViewById(R.id.add_record_score_input);
-        addRecordLayer.findViewById(R.id.add_record_cancel)
-                .setOnClickListener(v -> dismissAddRecordDialog());
-        addRecordLayer.findViewById(R.id.add_record_confirm).setOnClickListener(v -> {
-            String playerName = PlayerNameRules.sanitize(textOf(nameInput));
-            if (!PlayerNameRules.isUsable(playerName)) {
-                Toast.makeText(getContext(), R.string.leaderboard_add_name_required,
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            Integer score = parseScore(textOf(scoreInput));
-            if (score == null) {
-                Toast.makeText(getContext(), R.string.leaderboard_add_score_invalid,
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            dismissAddRecordDialog();
-            listener.onAddRequested(playerName, score);
-        });
-        addView(addRecordLayer);
-        nameInput.requestFocus();
-    }
-
-    /**
-     * @brief 关闭并移除「添加记录」浮层。
-     */
-    private void dismissAddRecordDialog() {
-        if (addRecordLayer == null) {
-            return;
-        }
-        removeView(addRecordLayer);
-        addRecordLayer = null;
-    }
-
-    /**
-     * @brief 取出输入框文本并去掉首尾空白。
-     *
-     * @param input 输入框
-     * @return 文本，控件为空时返回空串
-     */
-    private static String textOf(EditText input) {
-        CharSequence text = input.getText();
-        return text == null ? "" : text.toString().trim();
-    }
-
-    /**
-     * @brief 解析分数。
-     * <p>
-     * 空串、非数字、负数都返回 {@code null}。{@code Integer.parseInt} 会拒绝
-     * 超出 int 范围的输入，因此不需要额外判上界。
-     *
-     * @param raw 输入文本
-     * @return 非负分数；非法输入返回 {@code null}
-     */
-    private static Integer parseScore(String raw) {
-        if (raw.isEmpty()) {
-            return null;
-        }
-        try {
-            int score = Integer.parseInt(raw);
-            return score < 0 ? null : score;
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /**

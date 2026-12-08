@@ -148,14 +148,17 @@ View 层另有一组 instrumentation 用例（`app/src/androidTest/java/edu/hits
 
 `MainActivity.onCreate` 里调用 `ScoreRecordDaoFactory.install(this)`，因此应用运行时写的是 SQLite；JVM 单测不安装 Context，`Game` 拿到的仍是 `FileScoreRecordDao`——`android.database` 在本地单测里只有抛异常的桩，无法真正执行 SQL。两种实现共用同一个 `ScoreRecordDao` 接口，所以 `Game` 与排行榜页面都不知道自己在用哪种介质。
 
-排行榜页支持三项操作：`ListView` + `BaseAdapter` 展示（第一名金色高亮）、行末 `×` 按名次删除、底部「＋ 添加记录」手工写一条。
+排行榜页支持两项操作：`ListView` + `BaseAdapter` 展示（第一名金色高亮）、行末 `×` 按名次删除。
+
+**不能手工添加记录**：成绩只能由一局真实对局产生。手工写分会让排行榜失去意义，
+也容易被用来刷榜。
 
 设备侧验证方式（本机截图与导出的数据库不入库，已在 `.gitignore` 忽略 `evidence/`）：
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n edu.hitsz.aircraftwar/edu.hitsz.ui.DifficultyActivity
-# 选难度 → 阵亡进榜 → 用「＋ 添加记录」写入几条
+# 选难度 → 阵亡进榜（成绩只来自真实对局）
 adb exec-out run-as edu.hitsz.aircraftwar cat databases/rank.db > rank.db
 sqlite3 rank.db "select _id,name,score,time,difficulty from rank order by score desc"
 ```
@@ -180,6 +183,10 @@ sqlite3 rank.db "select _id,name,score,time,difficulty from rank order by score 
 **总榜**：`DifficultyActivity` 顶部「全服排行榜」进入，三档难度分标签查看前 100 名，
 当前玩家高亮并在顶部显示「你的排名：第 N 名，X 分」。结算页也有「查看全服总榜」，
 会直接定位到本局难度。
+
+**用户名与改名**：设置框有「确定」与「返回」，确定才保存，返回等同取消。改名会同步改写
+本机三档难度的历史记录，并把云端三模式总榜与各挑战分片里的键和名字一起换掉——一个客户端
+只有一个用户，改名后旧名字不应再出现在任何榜上。云端失败只影响同步，本机已改好，下次联网重试。
 
 **特殊挑战**：`DifficultyActivity` 顶部「特殊挑战」进入。挑战**按次发布**，不按天——
 同一天可以有好几个，标识是发布时刻的时间戳（`challenges/<id>.json`）。每次发布的

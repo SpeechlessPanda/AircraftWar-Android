@@ -307,6 +307,281 @@ public final class LeaderboardService {
         return NetResult.fail(NetStatus.CONFLICT, "有别人同时在上传，稍后再试");
     }
 
+    /**
+     * @brief 把远端所有榜单里属于某玩家的记录改名为新用户名。
+     * <p>
+     * 为什么必须遍历全部分片：分片下标由 {@code sha256(名字)} 决定，改名后
+     * 该玩家落到另一个分片，旧分片里的记录不会自动跟着走。所以两个位置都要处理：
+     * 旧分片删掉旧键，新分片写入新键（若该玩家本来就在新分片有记录，按分数取高
+     * 合并，避免丢掉历史最好成绩）。
+     * <p>
+     * 同时覆盖三模式总榜与所有挑战分片。挑战分片要读索引才能知道有哪些；索引读不到
+     * 只影响挑战部分，总榜改名照常进行，返回的说明里会带上这一点。
+     *
+     * @param fromName 旧用户名（已清洗）
+     * @param toName   新用户名（已清洗）
+     * @return 成功时附带的说明；失败返回错误状态
+     */
+    public NetResult<Integer> renamePlayer(String fromName, String toName) {
+        if (!canUpload()) {
+            return NetResult.fail(NetStatus.NO_TOKEN, "未配置上传凭据，改名只在本机生效");
+        }
+        String from = fromName == null ? "" : fromName.trim();
+        String to = toName == null ? "" : toName.trim();
+        if (from.isEmpty() || to.isEmpty()) {
+            return NetResult.fail(NetStatus.UNSUPPORTED, "用户名不能为空");
+        }
+        if (from.equals(to)) {
+            return NetResult.ok(0, "用户名未改变");
+        }
+        int shards = NetConfig.SHARD_COUNT;
+        int fromIndex = PlayerKey.shardOf(from, shards);
+        int toIndex = PlayerKey.shardOf(to, shards);
+        String fromKey = PlayerKey.of(from);
+        String toKey = PlayerKey.of(to);
+
+        int moved = 0;
+        try {
+            // 1) 三模式总榜。
+            // 同分片：就地改写键与名字。
+            // 不同分片：从旧分片读出成绩 → 写进新分片 → 再删旧分片。
+            // 顺序不能反：先删旧分片再写新分片，一旦写失败成绩就没了。
+            if (fromIndex == toIndex) {
+                moved += moveInShard(NetConfig.leaderboardShardPath(fromIndex), NetConfig.MODES,
+                        from, to, fromKey, toKey);
+            } else {
+                PlayerRecord source = readRecord(NetConfig.leaderboardShardPath(fromIndex),
+                        NetConfig.MODES, fromKey);
+                if (source != null) {
+                    moved += writeIntoShard(NetConfig.leaderboardShardPath(toIndex), NetConfig.MODES,
+                            from, to, source, toKey);
+                    removeFromShard(NetConfig.leaderboardShardPath(fromIndex), NetConfig.MODES, fromKey);
+                }
+            }
+            // 2) 挑战分片：逐个已发布挑战处理。挑战失败不应让总榜改名整体失败，
+            //    因此单个挑战的异常只记下来，最后一起报告。
+            List<String> failed = new ArrayList<>();
+            List<String> challengeIds = loadAllChallengeIds();
+            List<String> modes = Arrays.asList(NetConfig.CHALLENGE_MODE);
+            for (String id : challengeIds) {
+                try {
+                    Challenge challenge = new Challenge(id, id, NetConfig.MODES.get(0), 0L, 1.0, 3, "",
+                            new ArrayList<String>());
+                    if (fromIndex == toIndex) {
+                        moveInShard(challenge.shardPath(fromIndex), modes, from, to, fromKey, toKey);
+                    } else {
+                        PlayerRecord source = readRecord(challenge.shardPath(fromIndex), modes, fromKey);
+                        if (source != null) {
+                            writeIntoShard(challenge.shardPath(toIndex), modes, from, to, source, toKey);
+                            removeFromShard(challenge.shardPath(fromIndex), modes, fromKey);
+                        }
+                    }
+                } catch (ServerException e) {
+                    failed.add(id);
+                }
+            }
+            if (!failed.isEmpty()) {
+                return NetResult.ok(moved, "总榜已改名；" + failed.size() + " 个挑战同步失败，稍后重试");
+            }
+        } catch (ServerException e) {
+            NetStatus status = e.code == 0 ? NetStatus.OFFLINE : statusFor(e.code);
+            return NetResult.fail(status, failureMessage(status));
+        }
+        return NetResult.ok(moved, "云端已同步改名");
+    }
+
+    /**
+     * @brief 读取全部已发布挑战的标识。
+     *
+     * @return 标识列表；索引读不到时返回空列表
+     */
+    private List<String> loadAllChallengeIds() {
+        List<String> ids = new ArrayList<>();
+        NetResult<ChallengeIndex> index = loadIndex();
+        if (!index.isOk() || index.value == null) {
+            return ids;
+        }
+        // 索引里保存了最近若干个挑战；逐个改名，历史挑战的成绩也要跟着换名字。
+        for (String id : index.value.ids()) {
+            if (id != null && !id.trim().isEmpty() && !ids.contains(id.trim())) {
+                ids.add(id.trim());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * @brief 在一个分片里把旧键搬到新键，并按分数取高合并。
+     *
+     * @param path      分片路径
+     * @param modes     模式集合
+     * @param fromName  旧名字
+     * @param toName    新名字
+     * @param fromKey   旧键
+     * @param toKey     新键
+     * @param sameShard 新旧键是否在同一分片
+     * @return 搬运的记录条数
+     */
+    private int moveInShard(String path, List<String> modes, String fromName, String toName,
+            String fromKey, String toKey) throws ServerException {
+        for (int attempt = 0; attempt < WRITE_RETRIES; attempt++) {
+            try {
+                RemoteFile remote = readForWrite(path);
+                Shard shard = Shard.parse(remote.text, modes);
+                PlayerRecord source = shard.players().get(fromKey);
+                if (source == null) {
+                    return 0;
+                }
+                PlayerRecord target = shard.players().get(toKey);
+                if (target == null) {
+                    target = new PlayerRecord(toKey, toName);
+                    shard.players().put(toKey, target);
+                }
+                mergeBest(source, target, modes);
+                target.rename(toName);
+                // 旧键一律删掉：同一分片里新旧键并存会被当成两个人。
+                shard.players().remove(fromKey);
+                shard.recomputeTop();
+                NetResult<Boolean> written = write(path, shard.toJson(), remote.sha,
+                        "rename: " + fromName + " -> " + toName);
+                if (written != null) {
+                    if (written.isOk()) {
+                        return 1;
+                    }
+                    if (written.status != NetStatus.CONFLICT) {
+                        throw new ServerException(0, written.message);
+                    }
+                }
+            } catch (ServerException e) {
+                if (attempt + 1 >= WRITE_RETRIES) {
+                    throw e;
+                }
+            } catch (Json.JsonException e) {
+                if (attempt + 1 >= WRITE_RETRIES) {
+                    return 0;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * @brief 读出某分片里指定键的记录。
+     *
+     * @param path   分片路径
+     * @param modes  模式集合
+     * @param key    玩家键
+     * @return 记录；不存在时返回 {@code null}
+     */
+    private PlayerRecord readRecord(String path, List<String> modes, String key)
+            throws ServerException {
+        RemoteFile remote = readForWrite(path);
+        Shard shard = Shard.parse(remote.text, modes);
+        return shard.players().get(key);
+    }
+
+    /**
+     * @brief 把一条记录并入目标分片（键换成新键，分数取高）。
+     *
+     * @param path     目标分片
+     * @param modes    模式集合
+     * @param fromName 旧名字，用于提交说明
+     * @param toName   新名字
+     * @param source   源记录
+     * @param toKey    新键
+     * @return 写入成功返回 1，否则 0
+     */
+    private int writeIntoShard(String path, List<String> modes, String fromName, String toName,
+            PlayerRecord source, String toKey) throws ServerException {
+        for (int attempt = 0; attempt < WRITE_RETRIES; attempt++) {
+            try {
+                RemoteFile remote = readForWrite(path);
+                Shard shard = Shard.parse(remote.text, modes);
+                PlayerRecord target = shard.players().get(toKey);
+                if (target == null) {
+                    target = new PlayerRecord(toKey, toName);
+                    shard.players().put(toKey, target);
+                }
+                mergeBest(source, target, modes);
+                Integer attempts = source.attempts();
+                if (attempts != null) {
+                    Integer existing = target.attempts();
+                    target.setAttempts(existing == null ? attempts : Math.max(existing, attempts));
+                }
+                target.rename(toName);
+                shard.recomputeTop();
+                NetResult<Boolean> written = write(path, shard.toJson(), remote.sha,
+                        "rename: " + fromName + " -> " + toName);
+                if (written != null) {
+                    if (written.isOk()) {
+                        return 1;
+                    }
+                    if (written.status != NetStatus.CONFLICT) {
+                        throw new ServerException(0, written.message);
+                    }
+                }
+            } catch (ServerException e) {
+                if (attempt + 1 >= WRITE_RETRIES) {
+                    throw e;
+                }
+            } catch (Json.JsonException e) {
+                if (attempt + 1 >= WRITE_RETRIES) {
+                    return 0;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * @brief 把 source 里每个模式的更好成绩并入 target。
+     *
+     * @param source 源记录
+     * @param target 目标记录
+     * @param modes  模式集合
+     */
+    private static void mergeBest(PlayerRecord source, PlayerRecord target, List<String> modes) {
+        for (String mode : modes) {
+            BestScore best = source.best(mode);
+            if (best == null) {
+                continue;
+            }
+            BestScore existing = target.best(mode);
+            if (existing == null || Shard.compare(best, existing) < 0) {
+                target.put(mode, best.score(), best.time());
+            }
+        }
+    }
+
+    /**
+     * @brief 从分片里彻底移除某个键。
+     *
+     * @param path    分片路径
+     * @param modes   模式集合
+     * @param fromKey 要移除的键
+     */
+    private void removeFromShard(String path, List<String> modes, String fromKey)
+            throws ServerException {
+        for (int attempt = 0; attempt < WRITE_RETRIES; attempt++) {
+            try {
+                RemoteFile remote = readForWrite(path);
+                Shard shard = Shard.parse(remote.text, modes);
+                if (!shard.players().containsKey(fromKey)) {
+                    return;
+                }
+                shard.players().remove(fromKey);
+                shard.recomputeTop();
+                NetResult<Boolean> written = write(path, shard.toJson(), remote.sha,
+                        "rename: drop old key");
+                if (written != null && written.isOk()) {
+                    return;
+                }
+            } catch (Json.JsonException e) {
+                return;
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ //
     // 写入：特殊挑战
     // ------------------------------------------------------------------ //

@@ -256,9 +256,13 @@ public class ChallengeActivity extends Activity {
 
         @Override
         public void onShowRules() {
-            if (challenge != null) {
-                view.showRules(challenge);
+            // 挑战还没加载出来时不能静默无反应：玩家分不清是按钮坏了还是没数据。
+            if (challenge == null) {
+                Toast.makeText(ChallengeActivity.this, R.string.challenge_rules_unavailable,
+                        Toast.LENGTH_SHORT).show();
+                return;
             }
+            view.showRules(challenge);
         }
 
         @Override

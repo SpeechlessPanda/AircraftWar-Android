@@ -109,6 +109,36 @@ public class FileScoreRecordDao implements ScoreRecordDao {
     }
 
     /**
+     * @brief 把某玩家的所有记录改成新用户名。
+     *
+     * @param from 旧用户名（已清洗）
+     * @param to   新用户名（已清洗）
+     * @return 被改写的记录条数
+     */
+    @Override
+    public synchronized int renamePlayer(String from, String to) {
+        if (from == null || to == null || from.equals(to)) {
+            return 0;
+        }
+        List<ScoreRecord> records = new ArrayList<>(getAll());
+        int changed = 0;
+        List<ScoreRecord> rewritten = new ArrayList<>(records.size());
+        for (ScoreRecord record : records) {
+            if (!from.equals(record.getPlayerName())) {
+                rewritten.add(record);
+                continue;
+            }
+            // 保留原分数与达成时间：改名不该改动成绩本身。
+            rewritten.add(new ScoreRecord(to, record.getScore(), record.getRecordTime()));
+            changed++;
+        }
+        if (changed > 0) {
+            writeAll(rewritten);
+        }
+        return changed;
+    }
+
+    /**
      * @brief 按名次删除一条记录。
      * <p>
      * 名次基于排序结果而不是文件行号：文件里第 3 行可能是最低分，

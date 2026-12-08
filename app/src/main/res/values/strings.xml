@@ -18,6 +18,11 @@
     <string name="settings_gear">设置</string>
     <string name="settings_name_hint">请输入用户名</string>
     <string name="settings_back">返回</string>
+    <string name="settings_confirm">确定</string>
+    <string name="settings_name_invalid">用户名不能为空，也不能超过 20 个字符</string>
+    <string name="settings_rename_done">用户名已更新，历史成绩已同步</string>
+    <string name="settings_rename_local_only">用户名已更新；联网失败，云端改名将在下次联网时重试</string>
+    <string name="settings_rename_running">正在同步历史成绩…</string>
 
     <string name="name_required_message">请先输入用户名</string>
     <string name="name_required_go">去设置</string>
@@ -34,15 +39,6 @@
     <string name="leaderboard_delete_row">删除该行</string>
     <string name="leaderboard_deleted">已删除</string>
     <string name="leaderboard_delete_failed">删除失败</string>
-    <string name="leaderboard_add_record">＋ 添加记录</string>
-    <string name="leaderboard_add_title">添加排行榜记录</string>
-    <string name="leaderboard_add_name_hint">玩家名</string>
-    <string name="leaderboard_add_score_hint">分数</string>
-    <string name="leaderboard_add_confirm">保存</string>
-    <string name="leaderboard_add_cancel">取消</string>
-    <string name="leaderboard_add_name_required">请先填写玩家名</string>
-    <string name="leaderboard_add_score_invalid">请填写非负整数分数</string>
-    <string name="leaderboard_add_done">已添加</string>
     <string name="developer_mode_on">开发者模式已开启</string>
     <string name="developer_mode_off">开发者模式已关闭</string>
 
@@ -81,6 +77,7 @@
     <string name="challenge_consumed">消耗 1 次挑战机会</string>
     <string name="challenge_applied">挑战已生效，祝好运</string>
     <string name="challenge_rules">挑战规则</string>
+    <string name="challenge_rules_unavailable">挑战还没加载出来，请稍后再点</string>
     <string name="challenge_close">关闭</string>
     <string name="challenge_upload_failed">成绩已保存在本机，上传失败：%1$s</string>
     <string name="global_uploaded_waiting">成绩已上传，云端同步可能需要约 1 分钟</string>

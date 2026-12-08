@@ -112,6 +112,27 @@ public class SqliteScoreRecordDao implements ScoreRecordDao {
      * @param rank 名次，从 1 开始
      * @return {@code true} 表示删除成功
      */
+    /**
+     * @brief 把某玩家的所有记录改成新用户名。
+     * <p>
+     * 一条 UPDATE 完成，不改分数与时间。改了 0 行时直接返回 0。
+     *
+     * @param from 旧用户名（已清洗）
+     * @param to   新用户名（已清洗）
+     * @return 被改写的记录条数
+     */
+    @Override
+    public synchronized int renamePlayer(String from, String to) {
+        if (from == null || to == null || from.equals(to)) {
+            return 0;
+        }
+        ContentValues values = new ContentValues();
+        values.put(RankDbHelper.COL_NAME, to);
+        return helper.getWritableDatabase().update(RankDbHelper.TABLE_NAME, values,
+                RankDbHelper.COL_DIFFICULTY + "=? AND " + RankDbHelper.COL_NAME + "=?",
+                new String[]{difficulty, from});
+    }
+
     @Override
     public synchronized boolean deleteByRank(int rank) {
         if (rank <= 0) {

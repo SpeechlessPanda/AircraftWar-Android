@@ -532,29 +532,6 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * @brief 排行榜「＋ 添加记录」被点击。
-     * <p>
-     * 写库与重新查询都在 Controller 侧，写成功后把新列表交回 View 刷新
-     * （Adapter 的 {@code notifyDataSetChanged} 在 View 内）。
-     * <p>
-     * 这里的分数是玩家手工输入的，不是本局成绩，因此直接构造
-     * {@link ScoreRecord#ofNow(String, int)}。
-     *
-     * @param playerName 已清洗的玩家名
-     * @param score      已校验的分数
-     */
-    @Override
-    public void onAddRequested(String playerName, int score) {
-        if (leaderboardView == null || leaderboardDifficulty == null) {
-            return;
-        }
-        ScoreRecordDao dao = ScoreRecordDaoFactory.create(leaderboardDifficulty);
-        dao.add(ScoreRecord.ofNow(playerName, score));
-        Toast.makeText(this, R.string.leaderboard_add_done, Toast.LENGTH_SHORT).show();
-        leaderboardView.updateRecords(dao.getAllSorted());
-    }
-
-    /**
      * @brief 一局结束，切到排行榜页。
      * <p>
      * 回调来自绘制线程，必须切回主线程再改 View。用 {@code post} 而不是

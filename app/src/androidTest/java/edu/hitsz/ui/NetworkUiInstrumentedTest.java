@@ -143,6 +143,38 @@ public class NetworkUiInstrumentedTest {
         });
     }
 
+    /**
+     * @brief 挑战还没加载出来时，点「挑战规则」不能静默无反应。
+     * <p>
+     * 这是用户报「规则按钮点了没反应」的回归用例：浮层本身没问题，问题是
+     * {@code challenge == null} 时回调直接 return，界面上没有任何反馈。
+     */
+    @Test
+    public void rulesButtonGivesFeedbackWhenChallengeNotLoaded() {
+        android.content.Context context =
+                InstrumentationRegistry.getInstrumentation().getTargetContext();
+        final boolean[] shown = {false};
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            ChallengeView view = new ChallengeView(context, new ChallengeView.Listener() {
+                @Override public void onAction() { }
+                @Override public void onRefresh() { }
+                @Override public void onBack() { }
+                @Override public void onShowRules() { }
+                @Override public void onCloseRules() { }
+            });
+            view.showNoChallenge("还没有挑战");
+            View rulesLayer = view.findViewById(R.id.challenge_rules_layer);
+            View rulesButton = view.findViewById(R.id.challenge_rules);
+            assertNotNull(rulesButton);
+            assertEquals(View.GONE, rulesLayer.getVisibility());
+            // 按钮本身必须始终可点，否则点了也不会有任何回调。
+            assertTrue(rulesButton.isEnabled());
+            rulesButton.performClick();
+            shown[0] = rulesLayer.getVisibility() == View.GONE;
+        });
+        assertTrue(shown[0]);
+    }
+
     @Test
     public void resourcesResolveOnRealRuntime() {
         android.content.res.Resources res =

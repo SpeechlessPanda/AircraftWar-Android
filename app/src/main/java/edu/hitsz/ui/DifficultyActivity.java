@@ -15,8 +15,12 @@ import android.widget.Toast;
 import edu.hitsz.MainActivity;
 import edu.hitsz.R;
 import edu.hitsz.application.PlayerNameRules;
+import edu.hitsz.net.LeaderboardService;
+import edu.hitsz.net.NetConfig;
+import edu.hitsz.net.NetResult;
 import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.PlayerNameStore;
+import edu.hitsz.platform.PlayerRename;
 
 /**
  * @brief 难度选择页（实验三）：应用唯一入口，界面来自 {@code activity_difficulty.xml}。
@@ -181,25 +185,77 @@ public class DifficultyActivity extends Activity {
         settingsLayer = LayoutInflater.from(this).inflate(R.layout.dialog_settings, contentRoot, false);
         settingsInput = settingsLayer.findViewById(R.id.settings_name_input);
         settingsInput.setText(PlayerNameStore.load(this));
-        settingsLayer.findViewById(R.id.settings_back).setOnClickListener(v -> closeSettings());
+        settingsLayer.findViewById(R.id.settings_back).setOnClickListener(v -> closeSettings(false));
+        settingsLayer.findViewById(R.id.settings_confirm)
+                .setOnClickListener(v -> closeSettings(true));
         contentRoot.addView(settingsLayer, matchParent());
     }
 
     /**
-     * @brief 关闭设置浮层，同时保存输入。
+     * @brief 关闭设置浮层。
      * <p>
-     * 没有单独的“保存”按钮：关闭即保存。输入框可能返回 {@code null}
-     * （某些输入法清空内容时会这样），这里转成空串再交给存储层清洗。
+     * 「确定」才保存并改名，「返回」放弃本次输入——返回按钮同时承担取消语义，
+     * 误点不会把名字改掉。输入框可能返回 {@code null}（某些输入法清空内容时），
+     * 这里转成空串再交给规则层清洗。
+     *
+     * @param save {@code true} 表示保存并同步改名，{@code false} 表示取消
      */
-    private void closeSettings() {
+    private void closeSettings(boolean save) {
         if (settingsLayer == null) {
             return;
         }
-        CharSequence typed = settingsInput.getText();
-        PlayerNameStore.save(this, typed == null ? "" : typed.toString());
+        CharSequence typed = save && settingsInput != null ? settingsInput.getText() : null;
         contentRoot.removeView(settingsLayer);
         settingsLayer = null;
         settingsInput = null;
+        if (!save) {
+            return;
+        }
+        applyRename(typed == null ? "" : typed.toString());
+    }
+
+    /**
+     * @brief 保存新用户名，并把本机与云端的历史成绩一起改名。
+     * <p>
+     * 本机改写很快，直接在主线程做；云端同步要走网络，放到后台线程，
+     * 完成后再回主线程提示结果。
+     *
+     * @param typed 输入框里的原始文本
+     */
+    private void applyRename(String typed) {
+        final String next = PlayerNameRules.sanitize(typed);
+        if (!PlayerNameRules.isUsable(next)) {
+            Toast.makeText(this, R.string.settings_name_invalid, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String previous = PlayerNameStore.load(this);
+        if (previous.equals(next)) {
+            // 名字没变，不必改任何数据。
+            PlayerNameStore.save(this, next);
+            return;
+        }
+        // 本机先改名：即使云端失败，本机也不会出现「新旧两个名字」。
+        int local = PlayerRename.renameLocal(this, NetConfig.MODES, previous, next);
+        PlayerNameStore.save(this, next);
+        Toast.makeText(this, getString(R.string.settings_rename_done)
+                + "（本机 " + local + " 条记录）", Toast.LENGTH_SHORT).show();
+
+        final LeaderboardService service = new LeaderboardService(
+                new edu.hitsz.net.UrlConnectionTransport(),
+                edu.hitsz.net.UploadToken.value());
+        if (!service.canUpload()) {
+            return;
+        }
+        Toast.makeText(this, R.string.settings_rename_running, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final NetResult<Integer> cloud = previous.isEmpty()
+                    ? NetResult.ok(0, "")
+                    : service.renamePlayer(previous, next);
+            runOnUiThread(() -> Toast.makeText(DifficultyActivity.this,
+                    cloud.isOk() ? R.string.settings_rename_done
+                            : R.string.settings_rename_local_only,
+                    Toast.LENGTH_SHORT).show());
+        }, "rename-cloud").start();
     }
 
     // ***********************
@@ -244,7 +300,8 @@ public class DifficultyActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (settingsLayer != null) {
-            closeSettings();
+            // 系统返回键等同「返回」：取消本次输入，不保存。
+            closeSettings(false);
             return;
         }
         if (messageLayer != null) {

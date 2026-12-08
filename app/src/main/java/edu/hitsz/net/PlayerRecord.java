@@ -52,6 +52,18 @@ public final class PlayerRecord {
     }
 
     /**
+     * @brief 改写展示名。
+     * <p>
+     * 键由名字哈希决定，改名时键与名字要一起换；这个方法只改名字部分，
+     * 键的迁移由调用方处理（它需要跨分片）。
+     *
+     * @param newName 新名字
+     */
+    public void rename(String newName) {
+        this.name = newName;
+    }
+
+    /**
      * @brief 返回已用次数。
      * @return 次数，未记录时为 {@code null}
      */

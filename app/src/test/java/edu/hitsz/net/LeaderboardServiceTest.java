@@ -330,4 +330,64 @@ class LeaderboardServiceTest {
         assertEquals(1, result.value.rows(NetConfig.CHALLENGE_MODE).size());
         assertEquals(1, result.value.rankOfSelf(NetConfig.CHALLENGE_MODE));
     }
+
+    /**
+     * @brief 改名把旧键的记录搬到新键，分数与时间不变。
+     * <p>
+     * 键是名字的哈希，改名后玩家会落到另一个分片；只改 name 字段而不搬键，
+     * 合并榜单时新旧两个键会各出现一次，看起来像两个人。
+     */
+    @Test
+    void renameMovesRecordToNewKey() {
+        FakeGitee fake = new FakeGitee();
+        for (int i = 0; i < NetConfig.SHARD_COUNT; i++) {
+            fake.put(NetConfig.leaderboardShardPath(i), new Shard(NetConfig.MODES).toJson());
+        }
+        Map<String, BestScore> best = new LinkedHashMap<>();
+        best.put("easy", new BestScore(240, "2026-12-08 10:00:00"));
+        service(fake, "tok").uploadGlobal("OldName", best);
+
+        NetResult<Integer> renamed = service(fake, "tok").renamePlayer("OldName", "NewName");
+
+        assertTrue(renamed.isOk());
+        GlobalLeaderboard board = service(fake, "").loadGlobal("NewName").value;
+        assertEquals(1, board.rows("easy").size());
+        assertEquals("NewName", board.rows("easy").get(0).name);
+        assertEquals(240, board.rows("easy").get(0).score);
+        assertEquals("2026-12-08 10:00:00", board.rows("easy").get(0).time);
+        assertTrue(board.rows("easy").get(0).self);
+    }
+
+    /**
+     * @brief 改名不会丢掉新名字下已有的更高分。
+     */
+    @Test
+    void renameKeepsHigherScoreAlreadyOnNewName() {
+        FakeGitee fake = new FakeGitee();
+        for (int i = 0; i < NetConfig.SHARD_COUNT; i++) {
+            fake.put(NetConfig.leaderboardShardPath(i), new Shard(NetConfig.MODES).toJson());
+        }
+        Map<String, BestScore> low = new LinkedHashMap<>();
+        low.put("easy", new BestScore(100, "2026-12-08 09:00:00"));
+        service(fake, "tok").uploadGlobal("OldName", low);
+        Map<String, BestScore> high = new LinkedHashMap<>();
+        high.put("easy", new BestScore(300, "2026-12-08 08:00:00"));
+        service(fake, "tok").uploadGlobal("NewName", high);
+
+        service(fake, "tok").renamePlayer("OldName", "NewName");
+
+        GlobalLeaderboard board = service(fake, "").loadGlobal("NewName").value;
+        assertEquals(1, board.rows("easy").size());
+        assertEquals(300, board.rows("easy").get(0).score);
+    }
+
+    /**
+     * @brief 没有令牌时改名只报只读，不静默成功。
+     */
+    @Test
+    void renameWithoutTokenReportsNoToken() {
+        FakeGitee fake = new FakeGitee();
+        NetResult<Integer> result = service(fake, "").renamePlayer("A", "B");
+        assertEquals(NetStatus.NO_TOKEN, result.status);
+    }
 }
