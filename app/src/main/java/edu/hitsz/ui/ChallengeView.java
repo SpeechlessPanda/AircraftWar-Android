@@ -61,6 +61,8 @@ public class ChallengeView extends FrameLayout {
     private final TextView attemptsLabel;
     /** @brief 我的最好成绩。 */
     private final TextView bestLabel;
+    /** @brief 本局得分，只在刚打完一局回到本页时显示。 */
+    private final TextView lastResultLabel;
     /** @brief 主按钮。 */
     private final TextView action;
     /** @brief 空列表提示。 */
@@ -94,6 +96,7 @@ public class ChallengeView extends FrameLayout {
         seedLabel = findViewById(R.id.challenge_seed_label);
         attemptsLabel = findViewById(R.id.challenge_attempts_label);
         bestLabel = findViewById(R.id.challenge_best_label);
+        lastResultLabel = findViewById(R.id.challenge_last_result);
         action = findViewById(R.id.challenge_action);
         empty = findViewById(R.id.challenge_empty);
         progress = findViewById(R.id.challenge_progress);
@@ -212,6 +215,19 @@ public class ChallengeView extends FrameLayout {
         empty.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
         empty.setText(message == null || message.isEmpty()
                 ? getContext().getString(R.string.global_empty) : message);
+    }
+
+    /**
+     * @brief 显示刚结束那一局的得分。
+     * <p>
+     * 挑战局结束后会回到本页，玩家第一眼要看的是「我刚打了多少分」，
+     * 而不是自己去榜单里找。这个标签只在带成绩回来时显示，正常进入时隐藏。
+     *
+     * @param score 本局得分
+     */
+    public void showLastResult(int score) {
+        lastResultLabel.setText(getContext().getString(R.string.challenge_last_result, score));
+        lastResultLabel.setVisibility(VISIBLE);
     }
 
     /**

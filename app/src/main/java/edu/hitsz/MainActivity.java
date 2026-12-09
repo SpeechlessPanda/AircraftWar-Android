@@ -564,11 +564,32 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         mainHandler.post(() -> {
             if (challengeId != null && !challengeId.isEmpty()) {
                 handleChallengeResult(score);
-                showLeaderboard(difficulty, achievementSummary);
+                // 挑战局结束后回挑战页，而不是本机难度榜：玩家刚打完挑战，
+                // 最想知道的是「这一局在挑战榜上排第几、还剩几次」。
+                returnToChallenge(score);
                 return;
             }
             showLeaderboard(difficulty, achievementSummary);
         });
+    }
+
+    /**
+     * @brief 挑战局结束：回到挑战页，并带着本局成绩。
+     * <p>
+     * 用 {@code FLAG_ACTIVITY_CLEAR_TOP} + {@code SINGLE_TOP}：挑战页还在返回栈里，
+     * 回到它而不是新开一个，返回键才不会退回已经结束的对局。
+     * <p>
+     * 本局成绩通过 Intent 传过去，让挑战页直接显示「本局 X 分」，
+     * 玩家不需要自己去榜单里找。
+     *
+     * @param score 本局得分
+     */
+    private void returnToChallenge(int score) {
+        Intent intent = new Intent(this, ChallengeActivity.class);
+        intent.putExtra(ChallengeActivity.EXTRA_RESULT_SCORE, score);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+        finish();
     }
 
     /**

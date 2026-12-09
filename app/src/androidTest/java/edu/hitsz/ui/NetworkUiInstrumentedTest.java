@@ -175,6 +175,54 @@ public class NetworkUiInstrumentedTest {
         assertTrue(shown[0]);
     }
 
+    /**
+     * @brief 刚打完一局回到挑战页时，必须显示「本局得分」。
+     * <p>
+     * 用户报的问题是：参加完特殊挑战后游戏结束显示的是总榜，不符合直觉。
+     * 改完后应回到挑战页并直接看到本局分数，这个用例守住那条可达路径。
+     */
+    @Test
+    public void challengeViewShowsLastResultOnlyWhenProvided() {
+        android.content.Context context =
+                InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            ChallengeView view = new ChallengeView(context, new ChallengeView.Listener() {
+                @Override public void onAction() { }
+                @Override public void onRefresh() { }
+                @Override public void onBack() { }
+                @Override public void onShowRules() { }
+                @Override public void onCloseRules() { }
+            });
+            TextView last = view.findViewById(R.id.challenge_last_result);
+            assertNotNull(last);
+            // 正常进入：不显示本局成绩。
+            assertEquals(View.GONE, last.getVisibility());
+
+            view.showLastResult(37);
+            assertEquals(View.VISIBLE, last.getVisibility());
+            assertEquals(context.getString(R.string.challenge_last_result, 37),
+                    last.getText().toString());
+        });
+    }
+
+    @Test
+    public void challengeActivityPicksUpResultScoreFromIntent() {
+        android.content.Context context =
+                InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.Intent intent = new android.content.Intent(context,
+                ChallengeActivity.class);
+        intent.putExtra(ChallengeActivity.EXTRA_RESULT_SCORE, 42);
+        try (androidx.test.core.app.ActivityScenario<ChallengeActivity> scenario =
+                     androidx.test.core.app.ActivityScenario.launch(intent)) {
+            scenario.onActivity(activity -> {
+                TextView last = activity.findViewById(R.id.challenge_last_result);
+                assertNotNull(last);
+                assertEquals(View.VISIBLE, last.getVisibility());
+                assertTrue(last.getText().toString().contains("42"));
+            });
+        }
+    }
+
     @Test
     public void resourcesResolveOnRealRuntime() {
         android.content.res.Resources res =

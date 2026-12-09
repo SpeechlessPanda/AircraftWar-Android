@@ -52,6 +52,13 @@ public class ChallengeActivity extends Activity {
     /** @brief 传给 {@code MainActivity} 的额外键：补给系数。 */
     public static final String EXTRA_CHALLENGE_SUPPLY = "edu.hitsz.extra.CHALLENGE_SUPPLY";
 
+    /**
+     * @brief 本局得分，由对局结束后回传。
+     * <p>
+     * 没有这个值时表示「从主界面正常进入」，页面不显示本局成绩行。
+     */
+    public static final String EXTRA_RESULT_SCORE = "edu.hitsz.extra.CHALLENGE_RESULT_SCORE";
+
     /** @brief 主线程 Handler。 */
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -65,6 +72,8 @@ public class ChallengeActivity extends Activity {
     private Challenge challenge;
     /** @brief 是否正在请求。 */
     private volatile boolean busy;
+    /** @brief 本局得分，{@code -1} 表示本次进入不是刚打完一局。 */
+    private int lastResultScore = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,7 +90,44 @@ public class ChallengeActivity extends Activity {
         view = new ChallengeView(this, new Callbacks());
         setContentView(view);
         view.showLoading();
+        applyResultFromIntent();
         loadChallenge();
+    }
+
+    /**
+     * @brief 对局结束回到本页时接收本局成绩。
+     * <p>
+     * 页面栈里挑战页还在，所以走 {@code onNewIntent} 而不是重建。收到成绩后
+     * 更新一次次数与榜单，玩家立刻能看到「本局 X 分」和最新名次。
+     *
+     * @param intent 新的 Intent
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyResultFromIntent();
+    }
+
+    /**
+     * @brief 读 Intent 里的本局成绩并展示。
+     */
+    private void applyResultFromIntent() {
+        Intent intent = getIntent();
+        if (intent == null || !intent.hasExtra(EXTRA_RESULT_SCORE)) {
+            return;
+        }
+        int score = intent.getIntExtra(EXTRA_RESULT_SCORE, -1);
+        intent.removeExtra(EXTRA_RESULT_SCORE);
+        if (score < 0) {
+            return;
+        }
+        lastResultScore = score;
+        view.showLastResult(score);
+        if (challenge != null) {
+            renderAttempts();
+            loadBoard();
+        }
     }
 
     @Override
@@ -134,6 +180,9 @@ public class ChallengeActivity extends Activity {
                 ChallengeStore.setAttempts(ChallengeActivity.this, resolved.id(), merged);
                 view.showChallenge(resolved);
                 renderAttempts();
+                if (lastResultScore >= 0) {
+                    view.showLastResult(lastResultScore);
+                }
                 loadBoard();
                 // 上次可能因为断网/令牌失效没传上去，进页面补一次。
                 retryPendingUpload(resolved);

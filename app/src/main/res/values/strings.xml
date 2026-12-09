@@ -70,6 +70,7 @@
     <string name="challenge_start_last">开始挑战（最后一次）</string>
     <string name="challenge_view_board">查看挑战榜单</string>
     <string name="challenge_best">我的最好成绩：%1$d 分</string>
+    <string name="challenge_last_result">本局得分：%1$d 分</string>
     <string name="challenge_no_best">还没有成绩</string>
     <string name="challenge_board_title">挑战榜单 · %1$s</string>
     <string name="challenge_board_title_plain">挑战榜单</string>
