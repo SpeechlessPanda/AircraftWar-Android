@@ -3,8 +3,10 @@
 
     <!-- 实验五：联机对战必须要网络权限，否则 connect 直接抛 SecurityException。
          本项目只连自己写的 Socket 服务端（明文 TCP），不涉及 HTTP，因此不需要
-         usesCleartextTraffic 配置。 -->
+         usesCleartextTraffic 配置。
+         全服排行榜与特殊挑战要读写 Gitee 仓库，额外需要 ACCESS_NETWORK_STATE。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
@@ -29,6 +31,20 @@
         <!-- 游戏与排行榜宿主：由难度页通过 Intent 启动；无 extra 时显示旧难度页（兜底路径） -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 全服排行榜页：从难度页进入，独立返回栈 -->
+        <activity
+            android:name=".ui.OnlineLeaderboardActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 特殊挑战页：从难度页进入 -->
+        <activity
+            android:name=".ui.ChallengeActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:screenOrientation="portrait" />

@@ -46,4 +46,16 @@ public interface ScoreRecordDao {
      * @return {@code true} 表示删除成功；名次非法或超出范围时返回 {@code false}
      */
     boolean deleteByRank(int rank);
+
+    /**
+     * @brief 把某玩家的所有记录改成新用户名。
+     * <p>
+     * 「一个客户端只有一个用户」的落地方式：玩家改名后，本机历史记录必须跟着改名，
+     * 否则旧名字会继续留在榜单上，看起来像两个人。只改匹配到的行，其他玩家不动。
+     *
+     * @param from 旧用户名（已清洗）
+     * @param to   新用户名（已清洗）
+     * @return 被改写的记录条数
+     */
+    int renamePlayer(String from, String to);
 }

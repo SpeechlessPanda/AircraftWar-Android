@@ -1,6 +1,7 @@
 package edu.hitsz;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,6 +32,7 @@ import edu.hitsz.dao.ScoreRecordDao;
 import edu.hitsz.dao.ScoreRecordDaoFactory;
 import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.BattleConfigStore;
+import edu.hitsz.platform.ChallengeStore;
 import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.platform.HostServerRuntime;
@@ -39,7 +41,11 @@ import edu.hitsz.ui.BaseGame;
 import edu.hitsz.ui.BattleLobbyView;
 import edu.hitsz.ui.BattleOverlay;
 import edu.hitsz.ui.DifficultyActivity;
+import edu.hitsz.ui.ChallengeActivity;
 import edu.hitsz.ui.LeaderboardView;
+import edu.hitsz.net.Challenge;
+import edu.hitsz.net.LeaderboardService;
+import edu.hitsz.net.NetResult;
 
 import java.io.IOException;
 import java.util.List;
@@ -122,6 +128,15 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     private LeaderboardView leaderboardView;
     /** @brief 排行榜页对应的难度。 */
     private String leaderboardDifficulty;
+
+    /** @brief 本局是否属于特殊挑战；{@code null} 表示常规对局。 */
+    private String challengeId;
+    /** @brief 特殊挑战的随机种子。 */
+    private long challengeSeed;
+    /** @brief 特殊挑战的补给系数。 */
+    private double challengeSupply = 1.0;
+    /** @brief 本局是否已在结算时处理过挑战成绩上传。 */
+    private boolean challengeResultHandled;
 
     /** @brief HUD 上的暂停按钮。 */
     private ImageView pauseButton;
@@ -243,6 +258,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             finish();
             return;
         }
+        // 特殊挑战由 ChallengeActivity 通过额外参数标记；缺失表示常规对局。
+        challengeId = getIntent().getStringExtra(ChallengeActivity.EXTRA_CHALLENGE_ID);
+        challengeSeed = getIntent().getLongExtra(ChallengeActivity.EXTRA_CHALLENGE_SEED, 0L);
+        challengeSupply = getIntent().getDoubleExtra(ChallengeActivity.EXTRA_CHALLENGE_SUPPLY, 1.0);
+        challengeResultHandled = false;
         startGame(requestedDifficulty);
     }
 
@@ -324,6 +344,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         currentGame = GameFactory.create(difficulty, PlayerNameStore.load(this), this,
                 DeveloperModeStore.isEnabled(this));
+        if (challengeId != null && !challengeId.isEmpty()) {
+            // 必须在第一帧之前注入种子与补给系数，否则随机序列已经被消耗过。
+            currentGame.setSeed(challengeSeed);
+            currentGame.setSupplyDropMultiplier(challengeSupply);
+        }
         baseGame.setGame(currentGame);
         // 绘制线程在 surfaceCreated 里启动，游戏逻辑随 tick() 一起推进。
         currentGame.start();
@@ -1073,29 +1098,6 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     /**
-     * @brief 排行榜「＋ 添加记录」被点击。
-     * <p>
-     * 写库与重新查询都在 Controller 侧，写成功后把新列表交回 View 刷新
-     * （Adapter 的 {@code notifyDataSetChanged} 在 View 内）。
-     * <p>
-     * 这里的分数是玩家手工输入的，不是本局成绩，因此直接构造
-     * {@link ScoreRecord#ofNow(String, int)}。
-     *
-     * @param playerName 已清洗的玩家名
-     * @param score      已校验的分数
-     */
-    @Override
-    public void onAddRequested(String playerName, int score) {
-        if (leaderboardView == null || leaderboardDifficulty == null) {
-            return;
-        }
-        ScoreRecordDao dao = ScoreRecordDaoFactory.create(leaderboardDifficulty);
-        dao.add(ScoreRecord.ofNow(playerName, score));
-        Toast.makeText(this, R.string.leaderboard_add_done, Toast.LENGTH_SHORT).show();
-        leaderboardView.updateRecords(dao.getAllSorted());
-    }
-
-    /**
      * @brief 一局结束，切到排行榜页。
      * <p>
      * 回调来自绘制线程，必须切回主线程再改 View。用 {@code post} 而不是
@@ -1107,6 +1109,22 @@ public class MainActivity extends Activity implements Game.GameOverListener,
      * @param achievementSummary 成就摘要
      */
     @Override
+    public void onViewGlobal() {
+        onViewGlobal(leaderboardDifficulty);
+    }
+
+    /**
+     * @brief 打开全服总榜并定位到指定难度。
+     *
+     * @param difficulty 难度键，可以为 {@code null}
+     */
+    private void onViewGlobal(String difficulty) {
+        Intent intent = new Intent(this, edu.hitsz.ui.OnlineLeaderboardActivity.class);
+        intent.putExtra(edu.hitsz.ui.OnlineLeaderboardActivity.EXTRA_MODE, difficulty);
+        startActivity(intent);
+    }
+
+    @Override
     public void onGameOver(String difficulty, int score, String achievementSummary) {
         // 来自绘制线程：必须切回主线程再改 View。
         mainHandler.post(() -> {
@@ -1115,8 +1133,73 @@ public class MainActivity extends Activity implements Game.GameOverListener,
                 onBattleGameOver(score);
                 return;
             }
+            if (challengeId != null && !challengeId.isEmpty()) {
+                handleChallengeResult(score);
+                // 挑战局结束后回挑战页，而不是本机难度榜：玩家刚打完挑战，
+                // 最想知道的是「这一局在挑战榜上排第几、还剩几次」。
+                returnToChallenge(score);
+                return;
+            }
             showLeaderboard(difficulty, achievementSummary);
         });
+
+    }
+
+    /**
+     * @brief 挑战局结束：回到挑战页，并带着本局成绩。
+     * <p>
+     * 用 {@code FLAG_ACTIVITY_CLEAR_TOP} + {@code SINGLE_TOP}：挑战页还在返回栈里，
+     * 回到它而不是新开一个，返回键才不会退回已经结束的对局。
+     * <p>
+     * 本局成绩通过 Intent 传过去，让挑战页直接显示「本局 X 分」，
+     * 玩家不需要自己去榜单里找。
+     *
+     * @param score 本局得分
+     */
+    private void returnToChallenge(int score) {
+        Intent intent = new Intent(this, ChallengeActivity.class);
+        intent.putExtra(ChallengeActivity.EXTRA_RESULT_SCORE, score);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+        finish();
+    }
+
+    /**
+     * @brief 结算特殊挑战：本机记成绩，再尝试上传。
+     * <p>
+     * 本机记录先写：即使上传失败（没网、令牌失效），玩家也能在挑战页看到
+     * 自己的成绩，下次进页面刷新时还会再尝试同步。
+     * <p>
+     * 上传在后台线程完成，不阻塞排行榜页的展示。失败只记日志与偏好标记，
+     * 不弹窗打扰——结算页已经显示了本局分数，上传失败属于次要信息。
+     */
+    private void handleChallengeResult(int score) {
+        if (challengeResultHandled) {
+            return;
+        }
+        challengeResultHandled = true;
+        final String id = challengeId;
+        String time = edu.hitsz.platform.LocalBestScores.now();
+        boolean improved = ChallengeStore.recordBest(this, id, score, time);
+        Log.i(TAG, "challenge " + id + " result " + score + " improved=" + improved);
+        final int used = ChallengeStore.attempts(this, id);
+        final String name = PlayerNameStore.load(this);
+        new Thread(() -> {
+            LeaderboardService service = new LeaderboardService(
+                    new edu.hitsz.net.UrlConnectionTransport(),
+                    edu.hitsz.net.UploadToken.value());
+            NetResult<Challenge> challengeResult = service.loadChallenge(id);
+            if (!challengeResult.isOk()) {
+                Log.w(TAG, "challenge upload skipped: " + challengeResult.message);
+                return;
+            }
+            NetResult<Boolean> uploaded = service.uploadChallenge(challengeResult.value, name,
+                    score, time, used);
+            ChallengeStore.setUploaded(MainActivity.this, id, uploaded.isOk());
+            if (!uploaded.isOk()) {
+                Log.w(TAG, "challenge upload failed: " + uploaded.message);
+            }
+        }, "challenge-upload").start();
     }
 
     // ***********************
