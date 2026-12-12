@@ -17,8 +17,15 @@ import android.content.Context;
  */
 public final class BattleConfigStore {
 
-    /** @brief 默认服务器地址：电脑热点的网关地址。 */
-    public static final String DEFAULT_HOST = "192.168.137.1";
+    /**
+     * @brief 默认地址：空字符串。
+     * <p>
+     * 服务端搬到房主手机后，地址不再有固定值——房主开热点/连 WiFi 后由大厅界面
+     * 显示，加入方手填，填过一次就记进偏好。刻意留空而不是沿用早期「电脑开热点」
+     * 时代的网关 {@code 192.168.137.1}：预填一个当前网络里不存在的地址，
+     * 只会让第一次加入必失败一次。
+     */
+    public static final String DEFAULT_HOST = "";
 
     /** @brief 默认端口，与实验指导书一致。 */
     public static final int DEFAULT_PORT = 8888;

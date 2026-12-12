@@ -33,6 +33,7 @@ import edu.hitsz.dao.ScoreStorage;
 import edu.hitsz.platform.BattleConfigStore;
 import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.DrawableSpriteLoader;
+import edu.hitsz.platform.HostServerRuntime;
 import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
 import edu.hitsz.ui.BattleLobbyView;
@@ -40,6 +41,7 @@ import edu.hitsz.ui.BattleOverlay;
 import edu.hitsz.ui.DifficultyActivity;
 import edu.hitsz.ui.LeaderboardView;
 
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -82,6 +84,9 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
     /** @brief 日志标签。 */
     private static final String TAG = "AircraftWar";
+
+    /** @brief 房主连自己用的回环地址：服务端就跑在本进程里，不经过任何网卡。 */
+    private static final String LOOPBACK_HOST = "127.0.0.1";
 
     /** @brief 偏好文件名，与用户名、开发者开关共用。 */
     private static final String PREFS_NAME = PlayerNameStore.PREFS_NAME;
@@ -155,6 +160,19 @@ public class MainActivity extends Activity implements Game.GameOverListener,
      * 却像是出错了。
      */
     private boolean battleFinished;
+
+    /**
+     * @brief 房主模式下跑在本机进程里的服务端；加入方模式恒为 {@code null}。
+     */
+    private HostServerRuntime hostServer;
+    /**
+     * @brief 已排上「连上之后要建一个房」，等 {@code onConnected} 再发。
+     * <p>
+     * 房主模式必须先起服务端、再连自己，建连是异步的，所以请求要跨一次回调。
+     */
+    private String pendingCreate;
+    /** @brief 已排上「连上之后要加入某房间」，等 {@code onConnected} 再发。 */
+    private String pendingJoinCode;
 
     /**
      * @brief 主线程 Handler。
@@ -478,10 +496,11 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // ***********************
 
     /**
-     * @brief 切到联机大厅页并发起连接。
+     * @brief 切到联机大厅页。
      * <p>
-     * 一进大厅就连，而不是等用户点了「创建」才连：这样点下去只要发报文，
-     * 用户感知是「立刻响应」。连不上的情况在状态条上提示，重新点按钮会再连一次。
+     * 进大厅<b>不</b>预连接：服务端已经搬到房主手机里，连接地址要么是本机回环
+     * （房主），要么是用户手填的地址（加入方），两者都要等用户点了按钮才知道。
+     * 这也顺带省掉了「一进页面先连一个并不存在的服务器、再等 5 秒超时」。
      */
     private void showBattleLobby() {
         stopCurrentGame();
@@ -489,48 +508,63 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         battling = false;
         battleSession.reset();
         battleLobby = new BattleLobbyView(this, this);
-        battleLobby.setStatus(getString(R.string.lobby_status_connecting));
+        // 回填上次用过的房主地址，重试时不用重敲。
+        battleLobby.setPeerAddress(BattleConfigStore.loadHost(this));
         root.addView(battleLobby, matchParent());
-        connectBattleServer();
     }
 
     /**
-     * @brief 按偏好里的地址建立连接。
+     * @brief 按给定地址建连，并记下「连上之后要发什么」。
      * <p>
-     * 地址来自 {@link BattleConfigStore}，默认是电脑热点的网关 {@code 192.168.137.1}。
-     * 做成可配是为了演示现场换网络时只改一处，不用重新打包。
+     * 房主与加入方走同一条路径，差别只在地址：房主连自己的回环
+     * {@link #LOOPBACK_HOST}（服务端刚在本机 bind 好），加入方连房主屏幕上
+     * 显示的那个局域网地址。建连是异步的，所以待发请求先存字段，
+     * 等 {@link #onConnected()} 再发。
+     *
+     * @param address          对端地址
+     * @param createDifficulty 非空表示连上后建房，值为难度
+     * @param joinCode         非空表示连上后加入该房间号
      */
-    private void connectBattleServer() {
-        if (battleClient != null && battleClient.isConnected()) {
-            return;
+    private void connectTo(String address, String createDifficulty, String joinCode) {
+        if (battleClient != null) {
+            battleClient.close();
+            battleClient = null;
         }
-        String host = BattleConfigStore.loadHost(this);
+        pendingCreate = createDifficulty;
+        pendingJoinCode = joinCode;
         int port = BattleConfigStore.loadPort(this);
-        Log.i(TAG, "connecting battle server " + host + ":" + port);
-        battleClient = new BattleClient(host, port, this);
+        Log.i(TAG, "connecting " + address + ":" + port
+                + " create=" + createDifficulty + " join=" + joinCode);
+        battleClient = new BattleClient(address, port, this);
         battleClient.connect();
+    }
+
+    /**
+     * @brief 停掉本机服务端（房主模式）。
+     * <p>
+     * 不停的话端口一直被占着，第二次开房会撞 {@code Address already in use}。
+     * 加入方模式下没有服务端，这里空转。
+     */
+    private void stopHostServer() {
+        if (hostServer != null) {
+            hostServer.stop();
+        }
     }
 
     /**
      * @brief 判断当前是否可以发「建房 / 加入」。
      * <p>
-     * 三件事必须同时成立：有名字（服务端要广播给对手）、有可用连接、还没坐下。
-     * 任一不满足就给一句人话提示，而不是静默失败。
+     * 只剩一件事要验：有名字。服务端要拿名字广播给对手。
+     * <p>
+     * 不再检查「是否已连上」——连接改成点按钮时按需建立（见 {@link #connectTo}），
+     * 点的时候本来就没连。
      *
      * @return {@code true} 表示可以继续
      */
-    private boolean ensureBattleReady() {
+    private boolean ensureNameReady() {
         String name = PlayerNameStore.load(this);
         if (!PlayerNameRules.isUsable(name)) {
             Toast.makeText(this, R.string.battle_name_required, Toast.LENGTH_SHORT).show();
-            return false;
-        }
-        if (battleClient == null || !battleClient.isConnected()) {
-            if (battleLobby != null) {
-                battleLobby.setStatus(getString(R.string.battle_connect_failed));
-                battleLobby.setBusy(false);
-            }
-            connectBattleServer();
             return false;
         }
         return true;
@@ -611,6 +645,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             battleClient = null;
         }
         battling = false;
+        stopHostServer();
         stopCurrentGame();
         finish();
     }
@@ -620,35 +655,63 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // ***********************
 
     /**
-     * @brief 点「创建房间」。
+     * @brief 点「创建房间」：本机起服务端，然后连自己的回环建房。
+     * <p>
+     * 顺序不能反：{@code start()} 会同步 {@code bind} 端口，返回后监听已经就位，
+     * 这时再去连 {@code 127.0.0.1} 才不会撞 connection refused。端口被占时不静默
+     * 失败——最常见的原因是上一次开房没停干净，得让用户看见原因。
      *
      * @param difficulty 当前选中的难度
      */
     @Override
     public void onCreateRoom(String difficulty) {
-        if (!ensureBattleReady()) {
+        if (!ensureNameReady()) {
             return;
         }
+        if (hostServer == null) {
+            hostServer = new HostServerRuntime();
+        }
+        int port = BattleConfigStore.loadPort(this);
+        try {
+            hostServer.start(port);
+        } catch (IOException e) {
+            Log.w(TAG, "host server start failed on " + port + ": " + e.getMessage());
+            if (battleLobby != null) {
+                battleLobby.setBusy(false);
+                battleLobby.setStatus(getString(R.string.battle_host_start_failed, port));
+            }
+            return;
+        }
+        String address = hostServer.lanAddress();
         if (battleLobby != null) {
             battleLobby.setBusy(true);
+            battleLobby.setStatus(getString(R.string.lobby_status_connecting));
+            // 房主自己也看得见地址，方便念给对手。
+            battleLobby.setPeerAddress(address);
         }
-        battleClient.createRoom(PlayerNameStore.load(this), difficulty);
+        // 房主自己也是玩家：连本机回环，走与加入方完全相同的客户端路径。
+        connectTo(LOOPBACK_HOST, difficulty, null);
     }
 
     /**
-     * @brief 点「加入」。
+     * @brief 点「加入」：连对方手机的地址并申请进房。
      *
-     * @param code 四位房间号
+     * @param address 房主地址
+     * @param code    四位房间号
      */
     @Override
-    public void onJoinRoom(String code) {
-        if (!ensureBattleReady()) {
+    public void onJoinRoom(String address, String code) {
+        if (!ensureNameReady()) {
             return;
         }
+        // 记住这次填的地址，下次进大厅直接回填。
+        BattleConfigStore.saveHost(this, address);
         if (battleLobby != null) {
             battleLobby.setBusy(true);
+            battleLobby.setStatus(getString(R.string.lobby_status_connecting));
+            battleLobby.setPeerAddress(address);
         }
-        battleClient.joinRoom(PlayerNameStore.load(this), code);
+        connectTo(address, null, code);
     }
 
     /**
@@ -675,6 +738,10 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             battleClient.leave();
             battleClient = null;
         }
+        pendingCreate = null;
+        pendingJoinCode = null;
+        // 房主退房就把服务端关掉：端口必须释放，否则再开一次房会 bind 失败。
+        stopHostServer();
         showBattleLobby();
     }
 
@@ -683,14 +750,31 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     // ***********************
 
     /**
-     * @brief 已连上服务端。
+     * @brief 已连上对端：把攒下的建房 / 加入请求发出去。
+     * <p>
+     * 按钮保持灰色，等房间快照回来（{@link #onRoom}）再解除——连上不代表
+     * 建房成功（房间号冲突、房间已满都会失败），提前放开会让用户连点。
      */
     @Override
     public void onConnected() {
         mainHandler.post(() -> {
             if (battleLobby != null) {
                 battleLobby.setStatus(getString(R.string.lobby_status_connected));
-                battleLobby.setBusy(false);
+                battleLobby.setBusy(true);
+            }
+            BattleClient client = battleClient;
+            if (client == null) {
+                return;
+            }
+            String difficulty = pendingCreate;
+            String code = pendingJoinCode;
+            pendingCreate = null;
+            pendingJoinCode = null;
+            String name = PlayerNameStore.load(this);
+            if (difficulty != null) {
+                client.createRoom(name, difficulty);
+            } else if (code != null) {
+                client.joinRoom(name, code);
             }
         });
     }
@@ -815,6 +899,10 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             if ("CONNECT_FAILED".equals(code) || "DISCONNECTED".equals(code)) {
                 battleClient = null;
+                pendingCreate = null;
+                pendingJoinCode = null;
+                // 房主连不上自己，说明本机服务端没起来，一并停掉，下次开房重新 bind。
+                stopHostServer();
             }
         });
     }
@@ -835,12 +923,14 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         // 主页已独立为 DifficultyActivity，本页退出即可回到它。
         // 不能再用 showDifficultySelection()：那是旧的 Java 动态构建页面，
         // 只在「没有 Intent 难度」的兜底路径里出现。
-        // 联机局先告诉服务端「我走了」，对端才能立刻判胜而不是等超时。
+        // 联机局先告诉对端「我走了」，对手才能立刻判胜而不是等超时。
         if (battleClient != null) {
             battleClient.leave();
             battleClient = null;
         }
         battling = false;
+        // 房主模式下服务端就在本进程里，退页必须一并关掉，否则端口一直挂着。
+        stopHostServer();
         stopCurrentGame();
         finish();
     }
@@ -1082,6 +1172,8 @@ public class MainActivity extends Activity implements Game.GameOverListener,
             battleClient.close();
             battleClient = null;
         }
+        // 房主模式的服务端线程也跑在本进程里，页面销毁时要一并停掉。
+        stopHostServer();
         super.onDestroy();
     }
 

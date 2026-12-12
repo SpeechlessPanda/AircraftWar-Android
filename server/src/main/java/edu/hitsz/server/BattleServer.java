@@ -28,6 +28,10 @@ public final class BattleServer {
 
     private final RoomRegistry registry = new RoomRegistry();
     private final AtomicInteger connectionSeq = new AtomicInteger();
+    /** @brief 监听套接字；未启动时为 {@code null}。 */
+    private volatile ServerSocket serverSocket;
+    /** @brief accept 循环是否该继续跑。 */
+    private volatile boolean running;
 
     /**
      * @brief 程序入口。
@@ -43,28 +47,109 @@ public final class BattleServer {
                 log("端口参数无法解析，使用默认 " + DEFAULT_PORT);
             }
         }
-        new BattleServer().serve(port);
+        BattleServer server = new BattleServer();
+        try {
+            server.bind(port);
+        } catch (IOException e) {
+            log("端口 " + port + " 无法监听：" + e.getMessage());
+            return;
+        }
+        // 电脑端与改造前一致：accept 循环阻塞在主线程，Ctrl+C 即退出。
+        server.acceptLoop();
     }
 
     /**
-     * @brief 监听并循环接受连接。
+     * @brief 绑定端口，返回后端口即处于监听状态。
+     * <p>
+     * 与 {@link #start()} 拆开，是为了让调用方能<b>同步</b>拿到绑定结果：
+     * 房主模式下 App 必须先确认端口占得住，再去连自己的回环地址，
+     * 否则会先撞一个 connection refused（accept 线程还没起来）。
      *
      * @param port 监听端口
+     * @throws IOException 端口被占用或无权限时抛出
      */
-    private void serve(int port) {
+    public void bind(int port) throws IOException {
+        if (serverSocket != null) {
+            stop();
+        }
+        serverSocket = new ServerSocket(port);
+        running = true;
         log("战斗服务端启动，监听 0.0.0.0:" + port);
-        try (ServerSocket server = new ServerSocket(port)) {
-            while (true) {
-                Socket socket = server.accept();
+    }
+
+    /**
+     * @brief 在后台线程跑 accept 循环（房主模式用，不阻塞调用方）。
+     * <p>
+     * 必须先 {@link #bind(int)}。没 bind 就 start 是调用方违约，
+     * 直接抛异常，不做静默兜底。
+     */
+    public void start() {
+        if (serverSocket == null) {
+            throw new IllegalStateException("start() 之前必须先 bind(port)");
+        }
+        Thread acceptor = new Thread(this::acceptLoop, "battle-accept");
+        acceptor.setDaemon(true);
+        acceptor.start();
+    }
+
+    /**
+     * @brief 停服：只关监听套接字，<b>不</b>强关已建立的连接。
+     * <p>
+     * 为什么不一并关会话：房主中途退出时，客户端的 {@code leave()} 会让服务端
+     * 走到 {@link Room#onLeave}，那里要给对手补一条「对手已离开，你胜」的结算。
+     * 如果这里抢先 {@code close()} 掉对手那条 socket，那条报文就发不出去，
+     * 对手看到的是「连接已断开」而不是结算。连接交给各自的读线程在读到 EOF 时
+     * 自行收尾即可——线程都是 daemon，不会拖住进程退出。
+     */
+    public void stop() {
+        running = false;
+        ServerSocket listener = serverSocket;
+        serverSocket = null;
+        if (listener != null) {
+            try {
+                listener.close();
+            } catch (IOException ignored) {
+                // 关闭失败没有补救动作，忽略。
+            }
+            log("战斗服务端已停止监听");
+        }
+    }
+
+    /**
+     * @brief 是否正在监听。
+     *
+     * @return {@code true} 表示 accept 循环还在跑
+     */
+    public boolean isRunning() {
+        return running;
+    }
+
+    /**
+     * @brief accept 循环：来一个连接就起一条读线程。
+     * <p>
+     * {@code serverSocket} 每轮重新取一次局部变量：{@link #stop()} 会把它置空，
+     * 若直接连着用字段，关服瞬间会撞 NPE 而不是干净的 IOException。
+     */
+    private void acceptLoop() {
+        while (running) {
+            ServerSocket listener = serverSocket;
+            if (listener == null) {
+                return;
+            }
+            try {
+                Socket socket = listener.accept();
                 int id = connectionSeq.incrementAndGet();
                 ClientSession session = new ClientSession(id, socket);
                 log("新连接 #" + id + " 来自 " + session.remote());
                 Thread worker = new Thread(() -> handle(session), "conn-" + id);
                 worker.setDaemon(true);
                 worker.start();
+            } catch (IOException e) {
+                if (running) {
+                    log("服务端异常退出：" + e.getMessage());
+                }
+                return;
             }
-        } catch (IOException e) {
-            log("服务端异常退出：" + e.getMessage());
         }
     }
 
