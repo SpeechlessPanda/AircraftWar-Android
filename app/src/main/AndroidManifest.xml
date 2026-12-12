@@ -3,8 +3,23 @@
 
     <!-- 实验五：联机对战必须要网络权限，否则 connect 直接抛 SecurityException。
          本项目只连自己写的 Socket 服务端（明文 TCP），不涉及 HTTP，因此不需要
-         usesCleartextTraffic 配置。 -->
+         usesCleartextTraffic 配置。
+         全服排行榜与特殊挑战要读写 Gitee 仓库，额外需要 ACCESS_NETWORK_STATE。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- 好友功能：局域网服务发现与多播。
+         CHANGE_WIFI_MULTICAST_STATE 是多播锁的前提——少了它，系统会静默丢掉
+         广播包，表现为「列表永远空且不报错」。
+         Android 13+ 用 NEARBY_WIFI_DEVICES（neverForLocation 可免位置权限），
+         位置权限只留给 Android 12 及以下。 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
 
     <application
         android:allowBackup="false"
@@ -32,6 +47,28 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:screenOrientation="portrait" />
+
+        <!-- 全服排行榜页：从难度页进入，独立返回栈 -->
+        <activity
+            android:name=".ui.OnlineLeaderboardActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 特殊挑战页：从难度页进入 -->
+        <activity
+            android:name=".ui.ChallengeActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 好友与好友榜：从难度页进入 -->
+        <activity
+            android:name=".ui.FriendActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

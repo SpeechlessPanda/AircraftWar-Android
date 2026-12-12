@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     难度选择页布局（实验三：XML 声明式布局）。
-    纵向三分：上 1/3 标题、中 1/3 面板（面板内标题 + 副标题 + 三按钮）、下 1/3 英雄机。
-    三段用 layout_weight=1 等分，不用 ConstraintLayout——本项目零 androidx 依赖。
+    纵向三层：顶部标题、中部面板（标题 + 副标题 + 各入口按钮）、底部英雄机。
+    中部按内容自适应高度，上下两层用 layout_weight=1 平分剩余空间。
+    （不再三段等分：入口按钮增多后面板已超过 1/3 屏高，等分会导致底部按钮被裁。）
+    不用 ConstraintLayout——本项目零 androidx 依赖。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -45,11 +47,14 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 中 1/3：面板 -->
+        <!-- 中段：面板。高度随内容自适应，不参与上下等分。
+             原因：入口按钮越加越多（全服榜/挑战/三难度/联机/好友），
+             面板内容已超过屏幕 1/3；若仍用 0dp + weight=1，超出部分会被
+             ViewGroup 默认的 clipChildren 静默裁掉——表现为好友按钮整个不见、
+             联机按钮只剩半截，且不报任何错。 -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="wrap_content"
             android:gravity="center"
             android:paddingStart="17dp"
             android:paddingEnd="17dp">
@@ -81,11 +86,46 @@
                     android:textColor="#E6FFFFFF"
                     android:textSize="13sp" />
 
+                <!-- 联网入口：全服排行榜与特殊挑战，放在难度按钮上方 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="18dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/button_global_rank"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/pause_action_secondary"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="@string/global_menu_entry"
+                        android:textColor="@android:color/white"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/button_challenge"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/pause_action_primary"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="@string/challenge_entry"
+                        android:textColor="@android:color/white"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
                 <!-- 三个难度按钮：等宽等分，间距 12dp -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="20dp"
+                    android:layout_marginTop="12dp"
                     android:orientation="horizontal">
 
                     <TextView
@@ -145,6 +185,21 @@
                     android:textColor="@android:color/white"
                     android:textSize="16sp"
                     android:textStyle="bold" />
+
+                <!-- 功能一：好友与好友榜。与联机对战并列但用次要配色，
+                     因为它是"看成绩"而不是"开一局"。 -->
+                <TextView
+                    android:id="@+id/button_friend"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/pause_action_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/friend_entry"
+                    android:textColor="@android:color/white"
+                    android:textSize="15sp" />
             </LinearLayout>
         </LinearLayout>
 

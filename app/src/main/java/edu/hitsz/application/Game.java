@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Random;
 
 /**
  * @brief 游戏主循环与规则引擎：一帧一帧地推进整局游戏。
@@ -193,6 +194,24 @@ public abstract class Game {
 
     /** @brief 玩家名，由 GameFactory 在创建对局时注入；未注入时回落到默认名。 */
     private String playerName = DEFAULT_PLAYER_NAME;
+
+    /**
+     * @brief 本局专用随机源。
+     * <p>
+     * 常规对局用 {@link Random} 的无种子构造（行为与 {@code Math.random()} 同类，
+     * 每个实例独立）；特殊挑战通过 {@link #setSeed(long)} 换成固定种子，
+     * 让所有玩家在同一挑战下拿到完全相同的敌机序列。
+     * <p>
+     * 统一走这个字段而不是静态 {@code Math.random()}，是因为静态方法无法被
+     * 同一进程内的多个对局分别控制。
+     */
+    private final Random random = new Random();
+
+    /** @brief 本局随机种子；{@code null} 表示未使用固定种子。 */
+    private Long seed;
+
+    /** @brief 补给掉率系数，特殊挑战用它调整「同难度不同掉落」。 */
+    private double supplyDropMultiplier = 1.0;
 
     /**
      * @brief 用默认难度创建对局，主要供测试与兜底路径使用。
@@ -793,10 +812,11 @@ public abstract class Game {
      * @return 新敌机；超出同屏上限时返回 {@code null}
      */
     private AbstractAircraft createEnemyAircraft(boolean forceMob) {
-        int locationX = (int) (Math.random() * (World.WIDTH - ImageManager.MOB_ENEMY_IMAGE.getWidth()));
-        int locationY = (int) (Math.random() * World.HEIGHT * 0.05);
+        int locationX = (int) (random.nextDouble() * (World.WIDTH - ImageManager.MOB_ENEMY_IMAGE.getWidth()));
+        int locationY = (int) (random.nextDouble() * World.HEIGHT * 0.05);
         EnemyFactory enemyFactory = forceMob ? mobEnemyFactory : chooseEnemyFactory();
         AbstractAircraft candidate = enemyFactory.createEnemy(locationX, locationY);
+        randomizeHorizontalDrift(candidate);
         scaleEnemyForDifficulty(candidate);
         // 如果该轮随机到的敌机会突破共存上限，就直接跳过这次生成以降低屏幕压力。
         return canSpawnEnemyInCurrentDifficulty(candidate) ? candidate : null;
@@ -1061,6 +1081,68 @@ public abstract class Game {
     }
 
     /**
+     * @brief 用本局随机源决定敌机的横向漂移方向。
+     * <p>
+     * 原先漂移方向在 {@code BossEnemy} / {@code ElitePlusEnemy} / {@code EliteProEnemy}
+     * 的静态工厂里用 {@code Math.random()} 决定。这种写法无法被固定种子控制，
+     * 特殊挑战里「同一个种子所有人看到同样的敌机」就会失效。现在改为创建后
+     * 由 {@code Game} 用本局随机源覆盖；不改变常规对局的分布（仍是等概率左右）。
+     * <p>
+     * 只处理这三类会漂移的敌机：普通敌机与基础精英的横向速度为 0。
+     *
+     * @param aircraft 刚创建的敌机，可以为 {@code null}
+     */
+    private void randomizeHorizontalDrift(AbstractAircraft aircraft) {
+        if (aircraft == null || aircraft instanceof MobEnemy || aircraft instanceof EliteEnemy) {
+            return;
+        }
+        int magnitude = Math.abs(aircraft.getSpeedX());
+        if (magnitude == 0) {
+            return;
+        }
+        int direction = random.nextBoolean() ? 1 : -1;
+        aircraft.setSpeed(direction * magnitude, aircraft.getSpeedY());
+    }
+
+    /**
+     * @brief 存入档案：固定随机种子并立即复位随机源。
+     * <p>
+     * 必须在 {@link #start()} 之前调用，否则前面几帧已经消耗掉随机序列，
+     * 不同玩家会因为操作时机不同而拿到不同结果。
+     * <p>
+     * 种子的作用是让「同一局」可复现：调用方只要传同一个 {@code seed}，
+     * 且在该局开始前没有别的代码消耗 {@link #random}，敌机序列就完全一致。
+     *
+     * @param fixedSeed 固定种子
+     */
+    public final void setSeed(long fixedSeed) {
+        seed = fixedSeed;
+        random.setSeed(fixedSeed);
+    }
+
+    /**
+     * @brief 设置补给掉率系数。
+     * <p>
+     * 特殊挑战用它把补给调得比普通难度更慷慨或更吝啬；1.0 表示与常规一致。
+     * 值会被夹到 {@code [0.1, 3.0]}，防止系数为 0 时整局没有补给、
+     * 或过大时变成纯靠道具通关。
+     *
+     * @param multiplier 系数
+     */
+    public final void setSupplyDropMultiplier(double multiplier) {
+        supplyDropMultiplier = Math.max(0.1, Math.min(3.0, multiplier));
+    }
+
+    /**
+     * @brief 本局使用的随机种子。
+     *
+     * @return 固定种子；常规对局返回 {@code null}
+     */
+    public final Long getSeed() {
+        return seed;
+    }
+
+    /**
      * @brief 按概率区间选一个敌机工厂。
      * <p>
      * 取一个 {@code [0,1)} 的随机数，依次与累计概率比较：小于普通敌机概率就
@@ -1071,15 +1153,15 @@ public abstract class Game {
      * @return 选中的工厂
      */
     private EnemyFactory chooseEnemyFactory() {
-        double random = Math.random();
+        double roll = random.nextDouble();
         // 概率分段只控制敌机类型，具体属性由各自工厂和类默认值决定。
-        if (random < mobEnemyProbability()) {
+        if (roll < mobEnemyProbability()) {
             return mobEnemyFactory;
         }
-        if (random < mobEnemyProbability() + eliteEnemyProbability()) {
+        if (roll < mobEnemyProbability() + eliteEnemyProbability()) {
             return eliteEnemyFactory;
         }
-        if (random < mobEnemyProbability() + eliteEnemyProbability() + elitePlusEnemyProbability()) {
+        if (roll < mobEnemyProbability() + eliteEnemyProbability() + elitePlusEnemyProbability()) {
             return elitePlusEnemyFactory;
         }
         return eliteProEnemyFactory;
@@ -1103,6 +1185,7 @@ public abstract class Game {
         int locationX = World.WIDTH / 2;
         int locationY = ImageManager.BOSS_ENEMY_IMAGE.getHeight() / 2;
         AbstractAircraft bossEnemy = createBossEnemy(locationX, locationY);
+        randomizeHorizontalDrift(bossEnemy);
         if (!canSpawnEnemyInCurrentDifficulty(bossEnemy)) {
             return;
         }
@@ -1143,7 +1226,7 @@ public abstract class Game {
         if (!props.isEmpty()) {
             return;
         }
-        if (Math.random() >= supplyDropProbability()) {
+        if (random.nextDouble() >= supplyDropProbability() * supplyDropMultiplier) {
             return;
         }
         if (enemyAircraft instanceof EliteProEnemy) {
