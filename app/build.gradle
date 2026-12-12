@@ -38,6 +38,16 @@ android {
     lint {
         abortOnError false
     }
+
+    // 实验五的服务端是纯 JVM 模块（server/），房主模式要在手机上跑同一份代码。
+    // 直接把它编进 APK，而不是把 :server 从 application 改成 java-library——
+    // 那样会破坏文档里写明的 `./gradlew :server:run --args="9000"`。
+    // 同一份源码被编译两次（一次进 APK，一次进服务端 jar），但只有一处需要维护。
+    sourceSets {
+        main {
+            java.srcDirs += '../server/src/main/java'
+        }
+    }
 }
 
 dependencies {

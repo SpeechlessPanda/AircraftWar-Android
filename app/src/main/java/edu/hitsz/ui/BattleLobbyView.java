@@ -42,9 +42,10 @@ public class BattleLobbyView extends FrameLayout {
         /**
          * @brief 点「加入」。
          *
-         * @param code 四位房间号
+         * @param address 房主地址（房主屏幕上显示的那串数字）
+         * @param code    四位房间号
          */
-        void onJoinRoom(String code);
+        void onJoinRoom(String address, String code);
 
         /**
          * @brief 点「准备 / 取消准备」。
@@ -72,10 +73,12 @@ public class BattleLobbyView extends FrameLayout {
     private final TextView normalChip;
     private final TextView hardChip;
     private final View createButton;
+    private final EditText addressInput;
     private final EditText codeInput;
     private final View joinButton;
     private final TextView roomCode;
     private final TextView roomDiff;
+    private final TextView roomAddress;
     private final TextView hostRow;
     private final TextView guestRow;
     private final TextView readyButton;
@@ -86,6 +89,13 @@ public class BattleLobbyView extends FrameLayout {
     private String selectedDifficulty = DEFAULT_DIFFICULTY;
     /** @brief 当前是否处于「已准备」状态，用于按钮文案切换。 */
     private boolean readyNow;
+    /**
+     * @brief 房主地址。
+     * <p>
+     * 房主模式下就是本机地址（由 Controller 探测后传进来），加入方模式下是
+     * 用户填的地址。房间态据此决定显示「让对方填这个」还是「已连房主」。
+     */
+    private String peerAddress = "";
 
     /**
      * @brief 加载布局并绑定所有控件。
@@ -104,10 +114,12 @@ public class BattleLobbyView extends FrameLayout {
         normalChip = findViewById(R.id.lobby_diff_normal);
         hardChip = findViewById(R.id.lobby_diff_hard);
         createButton = findViewById(R.id.lobby_create);
+        addressInput = findViewById(R.id.lobby_address_input);
         codeInput = findViewById(R.id.lobby_code_input);
         joinButton = findViewById(R.id.lobby_join);
         roomCode = findViewById(R.id.lobby_room_code);
         roomDiff = findViewById(R.id.lobby_room_diff);
+        roomAddress = findViewById(R.id.lobby_room_address);
         hostRow = findViewById(R.id.lobby_host_row);
         guestRow = findViewById(R.id.lobby_guest_row);
         readyButton = findViewById(R.id.lobby_ready);
@@ -162,7 +174,7 @@ public class BattleLobbyView extends FrameLayout {
         roomContainer.setVisibility(View.GONE);
         readyNow = false;
         codeInput.setText("");
-        setStatus(getResources().getString(R.string.lobby_status_connected));
+        setStatus("");
     }
 
     /**
@@ -180,6 +192,7 @@ public class BattleLobbyView extends FrameLayout {
         roomCode.setText(room.code());
         roomDiff.setText(getResources().getString(R.string.lobby_room_diff,
                 difficultyLabel(room.difficulty())));
+        refreshRoomAddress(room);
 
         hostRow.setText(seatText(room.host(), getResources().getString(R.string.lobby_host_tag),
                 room.hostReady(), true));
@@ -190,9 +203,8 @@ public class BattleLobbyView extends FrameLayout {
 
         readyNow = room.myReady();
         refreshReadyButton();
-        setStatus(getResources().getString(room.full()
-                ? R.string.lobby_status_wait_ready
-                : R.string.lobby_status_waiting));
+        // 房间态底部不再堆提示文字：等人、准备这些状态已经写在两个玩家槽里了。
+        setStatus("");
     }
 
     /**
@@ -228,17 +240,65 @@ public class BattleLobbyView extends FrameLayout {
         return raw.length() == CODE_LENGTH ? raw : "";
     }
 
+    /**
+     * @brief 读取输入框里的房主地址。
+     *
+     * @return 去掉首尾空白的地址；没填时为空串
+     */
+    public String addressOrEmpty() {
+        return addressInput.getText().toString().trim();
+    }
+
+    /**
+     * @brief 设置房主地址并回填输入框。
+     * <p>
+     * 房主模式下传的是本机探测到的地址（房主自己也能看见，方便念给对手）；
+     * 加入方模式下传的是上次填过的地址，重试时不用重敲。
+     *
+     * @param address 地址，{@code null} 视为空
+     */
+    public void setPeerAddress(String address) {
+        peerAddress = address == null ? "" : address.trim();
+        addressInput.setText(peerAddress);
+    }
+
     // ***********************
     // 内部
     // ***********************
 
     private void submitJoin() {
+        String address = addressOrEmpty();
+        if (address.isEmpty()) {
+            setStatus(getResources().getString(R.string.battle_need_address));
+            return;
+        }
         String code = codeOrEmpty();
         if (code.isEmpty()) {
             setStatus(getResources().getString(R.string.battle_need_code));
             return;
         }
-        listener.onJoinRoom(code);
+        listener.onJoinRoom(address, code);
+    }
+
+    /**
+     * @brief 刷新房间态里那行地址。
+     * <p>
+     * 房主看到的是「本机地址…让对方填这个」，加入方看到的是「已连房主…」。
+     * 阵营由服务端广播（房主固定 A、加入方固定 B），本类不做判断。
+     *
+     * @param room 房间快照
+     */
+    private void refreshRoomAddress(RoomInfo room) {
+        if (peerAddress.isEmpty()) {
+            roomAddress.setVisibility(View.GONE);
+            return;
+        }
+        roomAddress.setVisibility(View.VISIBLE);
+        roomAddress.setText(getResources().getString(
+                "A".equals(room.mySide())
+                        ? R.string.lobby_room_address_host
+                        : R.string.lobby_room_address_guest,
+                peerAddress));
     }
 
     private void bindDifficulty(TextView chip, String value) {

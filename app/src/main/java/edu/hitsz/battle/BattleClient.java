@@ -104,7 +104,7 @@ public final class BattleClient {
             closeQuietly(candidate);
             if (!closing) {
                 listener.onError("CONNECT_FAILED",
-                        "连不上服务器 " + host + ":" + port + "，请确认电脑端已启动");
+                        "连不上 " + host + ":" + port + "，请确认对方已开房、两台手机在同一个 WiFi");
             }
         }
     }

@@ -145,6 +145,25 @@
                 android:textColor="#E6FFFFFF"
                 android:textSize="13sp" />
 
+            <!-- 房主地址：房主手机屏幕上显示的那串数字，加入方手填 -->
+            <EditText
+                android:id="@+id/lobby_address_input"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/input_bg"
+                android:gravity="center"
+                android:hint="@string/lobby_address_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLength="15"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:textColor="@android:color/white"
+                android:textColorHint="#99FFFFFF"
+                android:textSize="16sp" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
@@ -232,6 +251,17 @@
                 android:gravity="center"
                 android:textColor="#CCFFFFFF"
                 android:textSize="13sp" />
+
+            <!-- 房主：显示本机地址；加入方：显示已连的房主地址 -->
+            <TextView
+                android:id="@+id/lobby_room_address"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center"
+                android:textColor="#FFE08A"
+                android:textSize="14sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/lobby_host_row"
