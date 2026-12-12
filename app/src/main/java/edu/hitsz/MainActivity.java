@@ -11,21 +11,32 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameFactory;
 import edu.hitsz.application.ImageManager;
+import edu.hitsz.application.PlayerNameRules;
 import edu.hitsz.aircraft.HeroAircraft;
 import edu.hitsz.basic.World;
+import edu.hitsz.battle.BattleClient;
+import edu.hitsz.battle.BattleListener;
+import edu.hitsz.battle.BattleResult;
+import edu.hitsz.battle.BattleSession;
+import edu.hitsz.battle.RivalPosition;
+import edu.hitsz.battle.RoomInfo;
 import edu.hitsz.dao.ScoreRecord;
 import edu.hitsz.dao.ScoreRecordDao;
 import edu.hitsz.dao.ScoreRecordDaoFactory;
 import edu.hitsz.dao.ScoreStorage;
+import edu.hitsz.platform.BattleConfigStore;
 import edu.hitsz.platform.DeveloperModeStore;
 import edu.hitsz.platform.DrawableSpriteLoader;
 import edu.hitsz.platform.PlayerNameStore;
 import edu.hitsz.ui.BaseGame;
+import edu.hitsz.ui.BattleLobbyView;
+import edu.hitsz.ui.BattleOverlay;
 import edu.hitsz.ui.DifficultyActivity;
 import edu.hitsz.ui.LeaderboardView;
 
@@ -58,7 +69,16 @@ import java.util.List;
  * 再传给 {@code LeaderboardView}。
  */
 public class MainActivity extends Activity implements Game.GameOverListener,
-        LeaderboardView.Listener, BaseGame.Host {
+        LeaderboardView.Listener, BaseGame.Host, BattleListener,
+        BattleLobbyView.Listener {
+
+    /**
+     * @brief 联机对战标记。
+     * <p>
+     * 由 {@link DifficultyActivity} 写入。带这个标记启动时本页先显示大厅，
+     * 不再要求 Intent 里必须有难度——难度要等房主建房时才确定。
+     */
+    public static final String EXTRA_BATTLE_MODE = "edu.hitsz.extra.BATTLE_MODE";
 
     /** @brief 日志标签。 */
     private static final String TAG = "AircraftWar";
@@ -71,6 +91,10 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     private static final String PREF_LEGACY_CLEARED = "legacy_scores_cleared";
     /** @brief 静音时图标调暗到这个 alpha，配合斜杠图标表示“已关闭”。 */
     private static final int ICON_ALPHA_MUTED = 110;
+
+    /** @brief 上一次已上报的英雄机位置，用于「位置没变就不发」。 */
+    private int lastSentX = Integer.MIN_VALUE;
+    private int lastSentY = Integer.MIN_VALUE;
 
     /** @brief 页面根容器。 */
     private FrameLayout root;
@@ -100,6 +124,37 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     private ImageView musicButton;
     /** @brief 暂停弹窗。 */
     private View pauseLayer;
+
+    // ***********************
+    // 联机对战状态（单机模式下这些字段全部为默认值 / null）
+    // ***********************
+
+    /** @brief 是否联机模式：由 Intent 决定，整页生命周期内不变。 */
+    private boolean battleMode;
+    /** @brief 联机客户端；单机模式为 {@code null}。 */
+    private BattleClient battleClient;
+    /** @brief 本局联机状态（阵营、对手、双方分数）。 */
+    private final BattleSession battleSession = new BattleSession();
+    /** @brief 大厅视图。 */
+    private BattleLobbyView battleLobby;
+    /** @brief 对局中「等待对手结束」的遮罩。 */
+    private View battleWaitLayer;
+    /** @brief 结算框。 */
+    private View battleResultLayer;
+    /** @brief HUD 上的对手分数。 */
+    private TextView hudRivalScore;
+    /** @brief 上一次已上报的分数，{@code -1} 表示本局还没上报过。 */
+    private int lastSentScore = -1;
+    /** @brief 是否已收到 START、正在对局中。 */
+    private boolean battling;
+    /**
+     * @brief 是否已收到结算。
+     * <p>
+     * 服务端结算完成后会主动关闭两条连接，客户端随即读到 EOF。如果不记这个标志，
+     * 玩家会在结算框弹出的同一瞬间看到一句「连接已断开」——明明是正常结束，
+     * 却像是出错了。
+     */
+    private boolean battleFinished;
 
     /**
      * @brief 主线程 Handler。
@@ -134,10 +189,15 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         // 顶部 HUD 吃掉一条高度，所以按"游戏区"而不是整屏来算，否则画面会被裁掉一条。
         int hudHeight = getResources().getDimensionPixelSize(R.dimen.hud_height);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
+        // 联机与单机用<b>同一套</b>世界尺寸：都是按本机屏幕比例算。
+        // 刻意不锁 2:3——锁死会带来上下黑边，而两台机型视野差带来的分数差
+        // 在本课程场景里可以接受（用户明确选择「允许不公平，保留原视觉」）。
+        // 副作用要清楚：纵向视野大的那台手机更容易拿分。
+        battleMode = getIntent().getBooleanExtra(EXTRA_BATTLE_MODE, false);
         World.fitToScreen(metrics.widthPixels, metrics.heightPixels - hudHeight);
         Log.i(TAG, "world fitted: " + World.WIDTH + "x" + World.HEIGHT
                 + " for screen " + metrics.widthPixels + "x" + metrics.heightPixels
-                + " hud=" + hudHeight);
+                + " hud=" + hudHeight + " battle=" + battleMode);
 
         // 资源与存储路径必须先于任何游戏对象初始化。
         // SQLite DAO 需要 Context，因此先注入工厂；ScoreStorage 只服务文件实现与旧数据清理。
@@ -150,6 +210,12 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         root = new FrameLayout(this);
         setContentView(root);
+
+        // 联机模式：先显示大厅，难度要等房主建房时才确定，因此不需要 Intent 难度。
+        if (battleMode) {
+            showBattleLobby();
+            return;
+        }
 
         // 难度由 DifficultyActivity 通过 Intent 传入（实验三：Intent 数据传递）。
         // 本页不接受"无难度"启动：没有 extra 说明是直接拉起（如 adb），无局可开，直接退出。
@@ -182,6 +248,20 @@ public class MainActivity extends Activity implements Game.GameOverListener,
      * @param difficulty 难度字符串
      */
     private void startGame(String difficulty) {
+        startGame(difficulty, false);
+    }
+
+    /**
+     * @brief 创建游戏页并开一局（联机或单机）。
+     * <p>
+     * 联机与单机走<b>同一条</b>建页路径，只差一个 {@code online} 开关：HUD 是否
+     * 显示对手分数、以及本局是否上报分数与位置。这样「单机怎么玩」不会因为
+     * 加了联机而改变，两边各自的回归风险都最小。
+     *
+     * @param difficulty 难度字符串
+     * @param online     是否联机局
+     */
+    private void startGame(String difficulty, boolean online) {
         stopCurrentGame();
         root.removeAllViews();
 
@@ -192,6 +272,7 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         View hud = getLayoutInflater().inflate(R.layout.hud_bar, column, false);
         pauseButton = hud.findViewById(R.id.hud_pause);
         musicButton = hud.findViewById(R.id.hud_music);
+        hudRivalScore = hud.findViewById(R.id.hud_rival_score);
 
         FrameLayout gameArea = new FrameLayout(this);
         baseGame = new BaseGame(this);
@@ -213,12 +294,22 @@ public class MainActivity extends Activity implements Game.GameOverListener,
 
         bindHud();
 
+        // 联机局的 HUD 多一行对手分数；单机局把它隐藏，保持原样。
+        hudRivalScore.setVisibility(online ? View.VISIBLE : View.GONE);
+        hudRivalScore.setText(getString(R.string.battle_rival_waiting));
+
+        battling = online;
+        battleFinished = false;
+        lastSentScore = -1;
+        lastSentX = Integer.MIN_VALUE;
+        lastSentY = Integer.MIN_VALUE;
+
         currentGame = GameFactory.create(difficulty, PlayerNameStore.load(this), this,
                 DeveloperModeStore.isEnabled(this));
         baseGame.setGame(currentGame);
         // 绘制线程在 surfaceCreated 里启动，游戏逻辑随 tick() 一起推进。
         currentGame.start();
-        Log.i(TAG, "game started: " + difficulty);
+        Log.i(TAG, "game started: " + difficulty + " online=" + online);
     }
 
     /**
@@ -299,6 +390,13 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         pauseLayer = null;
         leaderboardView = null;
         leaderboardDifficulty = null;
+        // 联机相关的视图引用一并清掉：它们随 root.removeAllViews() 一起销毁了。
+        // 注意这里<b>不关</b> battleClient——连接要跨「大厅 → 对局 → 结算」存活。
+        battleLobby = null;
+        hudRivalScore = null;
+        BattleOverlay.hide(battleWaitLayer);
+        battleWaitLayer = null;
+        battleResultLayer = null;
     }
 
     // ***********************
@@ -376,6 +474,352 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     }
 
     // ***********************
+    // 联机对战：大厅 → 对局 → 结算
+    // ***********************
+
+    /**
+     * @brief 切到联机大厅页并发起连接。
+     * <p>
+     * 一进大厅就连，而不是等用户点了「创建」才连：这样点下去只要发报文，
+     * 用户感知是「立刻响应」。连不上的情况在状态条上提示，重新点按钮会再连一次。
+     */
+    private void showBattleLobby() {
+        stopCurrentGame();
+        root.removeAllViews();
+        battling = false;
+        battleSession.reset();
+        battleLobby = new BattleLobbyView(this, this);
+        battleLobby.setStatus(getString(R.string.lobby_status_connecting));
+        root.addView(battleLobby, matchParent());
+        connectBattleServer();
+    }
+
+    /**
+     * @brief 按偏好里的地址建立连接。
+     * <p>
+     * 地址来自 {@link BattleConfigStore}，默认是电脑热点的网关 {@code 192.168.137.1}。
+     * 做成可配是为了演示现场换网络时只改一处，不用重新打包。
+     */
+    private void connectBattleServer() {
+        if (battleClient != null && battleClient.isConnected()) {
+            return;
+        }
+        String host = BattleConfigStore.loadHost(this);
+        int port = BattleConfigStore.loadPort(this);
+        Log.i(TAG, "connecting battle server " + host + ":" + port);
+        battleClient = new BattleClient(host, port, this);
+        battleClient.connect();
+    }
+
+    /**
+     * @brief 判断当前是否可以发「建房 / 加入」。
+     * <p>
+     * 三件事必须同时成立：有名字（服务端要广播给对手）、有可用连接、还没坐下。
+     * 任一不满足就给一句人话提示，而不是静默失败。
+     *
+     * @return {@code true} 表示可以继续
+     */
+    private boolean ensureBattleReady() {
+        String name = PlayerNameStore.load(this);
+        if (!PlayerNameRules.isUsable(name)) {
+            Toast.makeText(this, R.string.battle_name_required, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (battleClient == null || !battleClient.isConnected()) {
+            if (battleLobby != null) {
+                battleLobby.setStatus(getString(R.string.battle_connect_failed));
+                battleLobby.setBusy(false);
+            }
+            connectBattleServer();
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * @brief 取本方英雄机当前位置，用于上报给对手。
+     * <p>
+     * 只取英雄机，<b>不取敌机</b>：敌机是各自世界里的本地对象，同步过去既打不到、
+     * 也不算分，还会和自己场上的敌机混淆。
+     * <p>
+     * 本方法在绘制线程上被调用，读的正是同一线程刚 {@code tick()} 完的状态，
+     * 因此不存在并发修改问题。
+     *
+     * @param game 当前对局
+     * @return 本方英雄机位置
+     */
+    private static RivalPosition captureRivalPosition(Game game) {
+        HeroAircraft hero = game.getHeroAircraft();
+        return new RivalPosition(hero.getLocationX(), hero.getLocationY());
+    }
+
+    /**
+     * @brief 本局结束：上报阵亡并等待服务端结算。
+     * <p>
+     * 联机局<b>不跳排行榜</b>：胜负要等双方都阵亡（或一方断线）才由服务端裁决，
+     * 这时候切页会让玩家看不到结算。
+     *
+     * @param score 本方最终分数
+     */
+    private void onBattleGameOver(int score) {
+        if (!battleSession.markDeadOnce()) {
+            return;
+        }
+        battleSession.noteMyScore(score);
+        if (currentGame != null) {
+            currentGame.stop();
+        }
+        if (battleClient != null) {
+            battleClient.sendDead(score);
+        }
+        if (root != null && battleWaitLayer == null) {
+            battleWaitLayer = BattleOverlay.showWait(root, getString(R.string.battle_wait_rival));
+        }
+        Log.i(TAG, "battle dead reported, score=" + score);
+    }
+
+    /**
+     * @brief 收到结算，弹结算框。
+     *
+     * @param result 服务端裁决结果
+     */
+    private void showBattleResult(BattleResult result) {
+        if (currentGame != null) {
+            currentGame.stop();
+        }
+        BattleOverlay.hide(battleWaitLayer);
+        battleWaitLayer = null;
+        if (baseGame != null) {
+            // 对局已经结束，把虚影清掉，避免结算框后面还挂着对手的飞机。
+            baseGame.setRivalPosition(null);
+        }
+        if (root == null || battleResultLayer != null) {
+            return;
+        }
+        battleResultLayer = BattleOverlay.showResult(root, result,
+                battleSession.rivalName(), this::exitBattle);
+        Log.i(TAG, "battle result: win=" + result.win() + " my=" + result.my()
+                + " rival=" + result.rival() + " reason=" + result.reason());
+    }
+
+    /**
+     * @brief 从结算框返回首页：关连接、清页面、退出本 Activity。
+     */
+    private void exitBattle() {
+        if (battleClient != null) {
+            battleClient.close();
+            battleClient = null;
+        }
+        battling = false;
+        stopCurrentGame();
+        finish();
+    }
+
+    // ***********************
+    // BattleLobbyView.Listener：用户意图
+    // ***********************
+
+    /**
+     * @brief 点「创建房间」。
+     *
+     * @param difficulty 当前选中的难度
+     */
+    @Override
+    public void onCreateRoom(String difficulty) {
+        if (!ensureBattleReady()) {
+            return;
+        }
+        if (battleLobby != null) {
+            battleLobby.setBusy(true);
+        }
+        battleClient.createRoom(PlayerNameStore.load(this), difficulty);
+    }
+
+    /**
+     * @brief 点「加入」。
+     *
+     * @param code 四位房间号
+     */
+    @Override
+    public void onJoinRoom(String code) {
+        if (!ensureBattleReady()) {
+            return;
+        }
+        if (battleLobby != null) {
+            battleLobby.setBusy(true);
+        }
+        battleClient.joinRoom(PlayerNameStore.load(this), code);
+    }
+
+    /**
+     * @brief 点「准备 / 取消准备」。
+     *
+     * @param ready 目标状态
+     */
+    @Override
+    public void onToggleReady(boolean ready) {
+        if (battleClient != null) {
+            battleClient.setReady(ready);
+        }
+    }
+
+    /**
+     * @brief 点「退出房间」：通知服务端并回到入口态。
+     * <p>
+     * 先 {@code leave()} 再重建大厅：服务端会把房间号释放（房主）或让房主回到
+     * 等待态（加入方），对端能立刻看到变化。
+     */
+    @Override
+    public void onExitRoom() {
+        if (battleClient != null) {
+            battleClient.leave();
+            battleClient = null;
+        }
+        showBattleLobby();
+    }
+
+    // ***********************
+    // BattleListener：网络回调（全部在网络线程，必须 post 回主线程）
+    // ***********************
+
+    /**
+     * @brief 已连上服务端。
+     */
+    @Override
+    public void onConnected() {
+        mainHandler.post(() -> {
+            if (battleLobby != null) {
+                battleLobby.setStatus(getString(R.string.lobby_status_connected));
+                battleLobby.setBusy(false);
+            }
+        });
+    }
+
+    /**
+     * @brief 收到房间快照，照着重绘。
+     *
+     * @param room 房间快照
+     */
+    @Override
+    public void onRoom(RoomInfo room) {
+        mainHandler.post(() -> {
+            battleSession.applyRoom(room);
+            if (battleLobby != null) {
+                battleLobby.setBusy(false);
+                battleLobby.showRoom(room);
+            }
+        });
+    }
+
+    /**
+     * @brief 双方就绪，开局。
+     * <p>
+     * 不加人为延迟：服务端在同一个循环里先后给两侧发 {@code START}，热点下 RTT
+     * 只有 1–2ms，两侧实际开局时间差在毫秒级；反而人为等待会受各端主线程排队影响，
+     * 把差距放大。
+     *
+     * @param side       本方阵营
+     * @param rival      对手名字
+     * @param difficulty 难度
+     */
+    @Override
+    public void onStart(String side, String rival, String difficulty) {
+        mainHandler.post(() -> {
+            battleSession.markStarted(side, rival, difficulty);
+            battleLobby = null;
+            root.removeAllViews();
+            startGame(difficulty, true);
+        });
+    }
+
+    /**
+     * @brief 对手分数变化。
+     *
+     * @param score 对手当前分数
+     */
+    @Override
+    public void onRivalScore(final int score) {
+        mainHandler.post(() -> {
+            battleSession.noteRivalScore(score);
+            if (hudRivalScore != null) {
+                hudRivalScore.setText(getString(R.string.battle_rival_score, score));
+            }
+        });
+    }
+
+    /**
+     * @brief 对手英雄机位置更新，交给 View 画虚影。
+     * <p>
+     * 25Hz 回调，只做一次「转交」，任何耗时操作都会在两次回调之间堆积成延迟。
+     *
+     * @param position 对手英雄机位置
+     */
+    @Override
+    public void onRivalPosition(final RivalPosition position) {
+        mainHandler.post(() -> {
+            if (baseGame != null) {
+                baseGame.setRivalPosition(position);
+            }
+        });
+    }
+
+    /**
+     * @brief 服务端裁决完毕。
+     *
+     * @param result 结算结果
+     */
+    @Override
+    public void onResult(final BattleResult result) {
+        mainHandler.post(() -> {
+            battleFinished = true;
+            showBattleResult(result);
+        });
+    }
+
+    /**
+     * @brief 房间被销毁（房主离开）。
+     */
+    @Override
+    public void onClosed() {
+        mainHandler.post(() -> {
+            BattleOverlay.hide(battleWaitLayer);
+            battleWaitLayer = null;
+            Toast.makeText(this, "房主已离开，房间已关闭", Toast.LENGTH_LONG).show();
+            battleClient = null;
+            showBattleLobby();
+        });
+    }
+
+    /**
+     * @brief 网络层报错。
+     * <p>
+     * 分两类处理：连不上 / 断开 → 释放客户端，让下次点击重新建连；
+     * 房间号不存在、房间已满 → 连接还是好的，只提示，不动连接。
+     *
+     * @param code    错误码
+     * @param message 说明
+     */
+    @Override
+    public void onError(final String code, final String message) {
+        mainHandler.post(() -> {
+            Log.w(TAG, "battle error " + code + ": " + message);
+            // 结算之后服务端会主动断开，这是正常收尾，不该当成错误提示给玩家。
+            if ("DISCONNECTED".equals(code) && battleFinished) {
+                battleClient = null;
+                return;
+            }
+            if (battleLobby != null) {
+                battleLobby.setBusy(false);
+                battleLobby.setStatus(message);
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            if ("CONNECT_FAILED".equals(code) || "DISCONNECTED".equals(code)) {
+                battleClient = null;
+            }
+        });
+    }
+
+    // ***********************
     // 回调
     // ***********************
 
@@ -391,6 +835,12 @@ public class MainActivity extends Activity implements Game.GameOverListener,
         // 主页已独立为 DifficultyActivity，本页退出即可回到它。
         // 不能再用 showDifficultySelection()：那是旧的 Java 动态构建页面，
         // 只在「没有 Intent 难度」的兜底路径里出现。
+        // 联机局先告诉服务端「我走了」，对端才能立刻判胜而不是等超时。
+        if (battleClient != null) {
+            battleClient.leave();
+            battleClient = null;
+        }
+        battling = false;
         stopCurrentGame();
         finish();
     }
@@ -404,12 +854,38 @@ public class MainActivity extends Activity implements Game.GameOverListener,
      * <p>
      * Model 的推进只在这里发生，View 不直接调 {@code tick()}。先取局部变量
      * 再判空，避免判空与调用之间 {@code currentGame} 被主线程置空。
+     * <p>
+     * 联机局在 {@code tick()} 之后做两件事，都只是<b>入队</b>、不阻塞绘制线程：
+     * <ol>
+     *   <li>分数变了就发一条 {@code SCORE}——分数是事件，要即时；</li>
+     *   <li>每 3 帧发一条 {@code STATE}——位置是连续数据，降频发送即可。</li>
+     * </ol>
+     * 这也是本方案能「{@code Game} 一行不改」的关键：接缝在这里，而不在网络层。
      */
     @Override
     public void onFrame() {
         Game game = currentGame;
-        if (game != null) {
-            game.tick();
+        if (game == null) {
+            return;
+        }
+        game.tick();
+
+        if (!battling || battleClient == null) {
+            return;
+        }
+        int score = game.getScore();
+        battleSession.noteMyScore(score);
+        if (score != lastSentScore) {
+            lastSentScore = score;
+            battleClient.sendScore(score);
+        }
+        // 位置每帧都判断，但只有真正动了才发：静止时零流量，移动时 25Hz 跟上，
+        // 再由接收端的 RivalTracker 做插值，画面才连续。
+        RivalPosition position = captureRivalPosition(game);
+        if (position.x() != lastSentX || position.y() != lastSentY) {
+            lastSentX = position.x();
+            lastSentY = position.y();
+            battleClient.sendState(position);
         }
     }
 
@@ -543,7 +1019,14 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     @Override
     public void onGameOver(String difficulty, int score, String achievementSummary) {
         // 来自绘制线程：必须切回主线程再改 View。
-        mainHandler.post(() -> showLeaderboard(difficulty, achievementSummary));
+        mainHandler.post(() -> {
+            // 联机局不跳排行榜：胜负要等双方都阵亡（或一方断线）由服务端裁决。
+            if (battling) {
+                onBattleGameOver(score);
+                return;
+            }
+            showLeaderboard(difficulty, achievementSummary);
+        });
     }
 
     // ***********************
@@ -593,6 +1076,12 @@ public class MainActivity extends Activity implements Game.GameOverListener,
     protected void onDestroy() {
         // 音频资源随 BaseGame 一起释放（见 stopCurrentGame）。
         stopCurrentGame();
+        // 无论走哪条路径离开，都要把联机连接关掉，否则服务端会一直挂着一个
+        // 已经没人用的房间，对端也收不到「对手已离开」。
+        if (battleClient != null) {
+            battleClient.close();
+            battleClient = null;
+        }
         super.onDestroy();
     }
 

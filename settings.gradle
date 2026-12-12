@@ -17,3 +17,7 @@ dependencyResolutionManagement {
 // 课程要求：项目名 AircraftWar2026。
 rootProject.name = "AircraftWar2026"
 include ':app'
+
+// 实验五：独立 Java 服务端（纯 JVM，不依赖 Android SDK）。
+// 与 :app 无依赖关系，可用 ./gradlew :server:run 单独启动。
+include ':server'

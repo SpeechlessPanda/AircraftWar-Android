@@ -74,6 +74,29 @@ public class DifficultyActivity extends Activity {
         bindDifficulty(R.id.button_easy, "easy");//将难度字符串easy与button_easy绑定
         bindDifficulty(R.id.button_normal, "normal");
         bindDifficulty(R.id.button_hard, "hard");
+        bindOnline();
+    }
+
+    /**
+     * @brief 绑定「联机对战」入口（实验五）。
+     * <p>
+     * 与三个难度按钮同样先校验用户名：联机对局的房间广播里要带玩家名，
+     * 没有名字就没法组局。用同一个 {@link MainActivity}，只多带一个
+     * {@code EXTRA_BATTLE_MODE} 标记——大厅、对局、结算都在同一个页面里完成，
+     * 不必再开一个 Activity，也不用跨 Activity 传递 Socket 连接。
+     */
+    private void bindOnline() {
+        TextView button = findViewById(R.id.button_online);
+        button.setOnClickListener(v -> {
+            if (!PlayerNameRules.isUsable(PlayerNameStore.load(this))) {
+                showNameRequired();
+                return;
+            }
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.putExtra(MainActivity.EXTRA_BATTLE_MODE, true);
+            startActivity(intent);
+        });
+        button.setOnTouchListener(DifficultyActivity::pressFeedback);
     }
 
     /**

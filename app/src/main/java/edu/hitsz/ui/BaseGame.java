@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -17,8 +18,11 @@ import edu.hitsz.aircraft.AbstractAircraft;
 import edu.hitsz.aircraft.BossEnemy;
 import edu.hitsz.application.Game;
 import edu.hitsz.application.GameEvent;
+import edu.hitsz.application.ImageManager;
 import edu.hitsz.basic.AbstractFlyingObject;
 import edu.hitsz.basic.World;
+import edu.hitsz.battle.RivalPosition;
+import edu.hitsz.battle.RivalTracker;
 import edu.hitsz.music.MyMediaPlayer;
 import edu.hitsz.music.MySoundPool;
 import edu.hitsz.render.Sprite;
@@ -104,6 +108,9 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     /** @brief 血条底盘色：40% 黑，保证亮背景上也看得清。 */
     private static final int HEALTH_BAR_BACK_COLOR = 0x66000000;
 
+    /** @brief 对手英雄机虚影的透明度（0–255）：0.35，看得见但不会误认成自己。 */
+    private static final int GHOST_HERO_ALPHA = 89;
+
     /** @brief Surface 持有者，用来锁画布与注册回调。 */
     private final SurfaceHolder holder;
     /** @brief 画位图用的画笔，开启双线性过滤让缩放后的图片不发糊。 */
@@ -120,6 +127,15 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
     private final Paint healthBarBackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** @brief 血条填充画笔。 */
     private final Paint healthBarFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** @brief 虚影画笔：单独一个，因为它需要逐次改 alpha，不能污染主画笔。 */
+    private final Paint ghostPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    /**
+     * @brief 对手英雄机的位置插值器。
+     * <p>
+     * 主线程写入最新坐标、绘制线程按当前时刻取插值结果，内部自带同步。
+     */
+    private final RivalTracker rivalTracker = new RivalTracker();
 
     /** @brief 绘制线程，{@code null} 表示没有在跑。 */
     private Thread drawThread;
@@ -222,6 +238,25 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
      */
     public void setHost(Host host) {
         this.host = host;
+    }
+
+    /**
+     * @brief 更新对手英雄机位置（联机对战用）。
+     * <p>
+     * 只在联机模式下被调用，单机模式从不调用，因此单机绘制路径完全不变。
+     * 传 {@code null} 表示清空虚影（退出对局、对手断线）。
+     * <p>
+     * 这里<b>不直接绘制</b>，只把坐标交给插值器：真正画的时候按当前时刻取样，
+     * 连续两个包之间就能平滑过渡，而不是「跳一下停一下」。
+     *
+     * @param position 对手英雄机位置，可以为 {@code null}
+     */
+    public void setRivalPosition(RivalPosition position) {
+        if (position == null) {
+            rivalTracker.clear();
+            return;
+        }
+        rivalTracker.update(position.x(), position.y(), SystemClock.uptimeMillis());
     }
 
     // ***********************
@@ -463,6 +498,8 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
         drawObjects(canvas, current.getEnemyBullets());
         drawObjects(canvas, current.getHeroBullets());
         drawEnemyAircrafts(canvas, current.getEnemyAircrafts());
+        // 虚影画在自己敌机之上、道具与英雄机之下：它是「背景信息」，不该挡住自己的操作目标。
+        drawRivalHero(canvas);
         drawObjects(canvas, current.getProps());
         drawSprite(canvas, current.getHeroAircraft().getImage(),
                 current.getHeroAircraft().getLocationX(), current.getHeroAircraft().getLocationY());
@@ -542,6 +579,56 @@ public class BaseGame extends SurfaceView implements SurfaceHolder.Callback, Run
                 drawHealthBar(canvas, enemy);
             }
         }
+    }
+
+    /**
+     * @brief 画对手英雄机的虚影。
+     * <p>
+     * 只画英雄机，<b>不画对手的敌机</b>：敌机是各自世界里的本地对象，画到对方屏幕上
+     * 既没有意义（打不到、不算分），又会和自己场上的敌机混淆。
+     * <p>
+     * 位置取自 {@link RivalTracker} 的插值结果，而不是直接用最近一次收到的坐标：
+     * 网络采样是 25Hz，屏幕是 25Hz，两者相位不一致，直接画会一顿一顿。
+     * 插值让两次采样之间变成匀速滑动。
+     * <p>
+     * 虚影不参与任何碰撞，也不进 {@code Game} 的对象列表。
+     *
+     * @param canvas 当前画布
+     */
+    private void drawRivalHero(Canvas canvas) {
+        if (!rivalTracker.hasPosition()) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        drawSpriteAlpha(canvas, ImageManager.HERO_IMAGE,
+                Math.round(rivalTracker.x(now)), Math.round(rivalTracker.y(now)),
+                GHOST_HERO_ALPHA);
+    }
+
+    /**
+     * @brief 按透明度绘制一个精灵。
+     * <p>
+     * 与 {@link #drawSprite} 的唯一区别是画笔不同：这里用 {@code ghostPaint}
+     * 并临时改 alpha，避免影响主画笔（主画笔被自己所有对象共用）。
+     *
+     * @param canvas  当前画布
+     * @param sprite  精灵，可以为 {@code null}
+     * @param centerX 中心点世界 x 坐标
+     * @param centerY 中心点世界 y 坐标
+     * @param alpha   透明度 0–255
+     */
+    private void drawSpriteAlpha(Canvas canvas, Sprite sprite, int centerX, int centerY, int alpha) {
+        Bitmap bitmap = bitmapOf(sprite);
+        if (bitmap == null) {
+            return;
+        }
+        int halfWidth = sprite.getWidth() / 2;
+        int halfHeight = sprite.getHeight() / 2;
+        sourceRect.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
+        targetRect.set(centerX - halfWidth, centerY - halfHeight,
+                centerX - halfWidth + sprite.getWidth(), centerY - halfHeight + sprite.getHeight());
+        ghostPaint.setAlpha(alpha);
+        canvas.drawBitmap(bitmap, sourceRect, targetRect, ghostPaint);
     }
 
     /**

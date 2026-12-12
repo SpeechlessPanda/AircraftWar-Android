@@ -44,4 +44,39 @@
     <string name="leaderboard_add_done">已添加</string>
     <string name="developer_mode_on">开发者模式已开启</string>
     <string name="developer_mode_off">开发者模式已关闭</string>
+
+    <!-- 实验五：联机对战 -->
+    <string name="difficulty_online">联机对战</string>
+    <string name="lobby_title">联机对战</string>
+    <string name="lobby_subtitle">两台手机连同一个 WiFi，创建房间后把房间号告诉对手</string>
+    <string name="lobby_difficulty_label">难度（由创建房间的一方决定）</string>
+    <string name="lobby_create">创建房间</string>
+    <string name="lobby_join_label">输入对手的房间号加入</string>
+    <string name="lobby_code_hint">四位房间号</string>
+    <string name="lobby_join">加入</string>
+    <string name="lobby_room_code_label">房间号</string>
+    <string name="lobby_room_diff">难度：%1$s</string>
+    <string name="lobby_host_tag">创建者</string>
+    <string name="lobby_guest_tag">加入者</string>
+    <string name="lobby_seat_empty">等待加入…</string>
+    <string name="lobby_seat_ready">已准备</string>
+    <string name="lobby_seat_not_ready">未准备</string>
+    <string name="lobby_ready">准备</string>
+    <string name="lobby_ready_cancel">取消准备</string>
+    <string name="lobby_exit">退出房间</string>
+    <string name="lobby_status_connecting">正在连接服务器…</string>
+    <string name="lobby_status_connected">已连接服务器</string>
+    <string name="lobby_status_waiting">等待对手加入，把房间号发给同学…</string>
+    <string name="lobby_status_wait_ready">双方都点「准备」后开局</string>
+    <string name="battle_connect_failed">连不上服务器，请先在电脑上启动服务端</string>
+    <string name="battle_name_required">请先设置用户名</string>
+    <string name="battle_need_code">请输入四位房间号</string>
+    <string name="battle_wait_rival">等待对手结束本局…</string>
+    <string name="battle_result_title">本局结算</string>
+    <string name="battle_result_my">我方分数</string>
+    <string name="battle_result_rival">对手分数</string>
+    <string name="battle_result_back">返回首页</string>
+    <string name="battle_result_rival_left">对手已离开，本局判你获胜</string>
+    <string name="battle_rival_score">对手 %1$d</string>
+    <string name="battle_rival_waiting">对手 —</string>
 </resources>

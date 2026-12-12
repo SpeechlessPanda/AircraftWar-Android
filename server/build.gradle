@@ -1,0 +1,25 @@
+// 实验五：游戏服务端。
+// 纯 JVM 模块，不依赖 Android SDK，也不引入任何第三方库。
+plugins {
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    mainClass = 'edu.hitsz.server.BattleServer'
+    // 故意<b>不</b>强制 -Dstdout.encoding=UTF-8。
+    // 日志是给人看的，编码必须跟「控制台」一致，而不是跟源码一致：
+    //   · Windows 中文控制台是 GBK(CP936)，强制 UTF-8 会打成「缂佽緪」这种乱码；
+    //   · 不强制时 JVM 用 native.encoding，两边自然对齐。
+    // 协议本身的编码与此无关——Socket 读写流在代码里显式指定了 UTF-8。
+}
+
+// 源码里有中文注释与中文日志，固定 UTF-8 避免 Windows 默认 GBK 读错。
+// 这条是「读 .java 文件」用的，与上面的控制台输出编码是两件不同的事。
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

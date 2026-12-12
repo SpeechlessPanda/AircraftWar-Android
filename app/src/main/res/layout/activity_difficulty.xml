@@ -129,6 +129,22 @@
                         android:textColor="@android:color/white"
                         android:textSize="15sp" />
                 </LinearLayout>
+
+                <!-- 实验五：联机对战入口。与三个单机难度并列但视觉上分开，
+                     因为它不是"难度"，而是一条完全不同的玩法路径。 -->
+                <TextView
+                    android:id="@+id/button_online"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/pause_action_primary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/difficulty_online"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 

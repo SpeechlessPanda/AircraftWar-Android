@@ -11,6 +11,19 @@
     android:orientation="horizontal"
     android:paddingEnd="12dp">
 
+    <!-- 联机对局的对手分数。单机模式由代码设为 GONE，布局本身不占位。 -->
+    <TextView
+        android:id="@+id/hud_rival_score"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="start|center_vertical"
+        android:paddingStart="12dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:text="@string/battle_rival_waiting"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/hud_pause"
         android:layout_width="34dp"

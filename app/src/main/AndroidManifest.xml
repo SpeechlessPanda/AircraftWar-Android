@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 实验五：联机对战必须要网络权限，否则 connect 直接抛 SecurityException。
+         本项目只连自己写的 Socket 服务端（明文 TCP），不涉及 HTTP，因此不需要
+         usesCleartextTraffic 配置。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
