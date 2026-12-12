@@ -119,4 +119,42 @@
     <string name="challenge_close">关闭</string>
     <string name="challenge_upload_failed">成绩已保存在本机，上传失败：%1$s</string>
     <string name="global_uploaded_waiting">成绩已上传，云端同步可能需要约 1 分钟</string>
+
+    <!-- 好友与好友榜（功能一：局域网点对点） -->
+    <string name="friend_entry">好友</string>
+    <string name="friend_code_label">把你的校验码念给同学，他输对才能加你</string>
+    <string name="friend_tab_discover">发现</string>
+    <string name="friend_address_hint">对方地址，如 192.168.43.1</string>
+    <string name="friend_connect">连接</string>
+    <string name="friend_empty_discover">正在搜索同一 Wi-Fi 下的同学…\n找不到就手动填对方的地址</string>
+    <string name="friend_empty_rank">还没有好友成绩，先去「发现」页加好友</string>
+    <string name="friend_row_connect_hint">点一下连接</string>
+    <string name="friend_rank_prefix">第 %1$d 名 · %2$s</string>
+    <string name="friend_rank_self_prefix">第 %1$d 名 · %2$s（我）</string>
+    <string name="friend_score_value">%1$d 分</string>
+    <string name="friend_achieved_at">达成 %1$s</string>
+    <string name="friend_sync_at">同步 %1$s</string>
+    <string name="friend_synced">已与 %1$s 交换成绩</string>
+    <string name="friend_rejected">对方校验码不对，确认你输的是他屏幕上的数字</string>
+    <string name="friend_failed">同步失败：%1$s</string>
+    <string name="friend_port_busy">本机 8899 端口被占用，好友功能暂不可用</string>
+    <string name="friend_delete_hint">长按可删除好友</string>
+    <string name="friend_delete_title">删除好友</string>
+    <string name="friend_delete_message">删除后对方的历史最高分会一起清掉，下次还要重新加。</string>
+    <string name="friend_delete_confirm">删除</string>
+    <string name="friend_delete_cancel">取消</string>
+    <!-- 本机地址：对方搜不到时让他手输这一串 -->
+    <string name="friend_ip_self">本机地址 %1$s</string>
+    <string name="friend_ip_unknown">本机地址未取到（没有连 Wi-Fi？）</string>
+    <!-- 建立好友前的校验码确认 -->
+    <string name="friend_code_peer_title">输入对方的校验码</string>
+    <string name="friend_code_peer_message">看对方手机屏幕上显示的四位数字。输对了才能建立好友，输错会被对方拒绝。</string>
+    <string name="friend_code_peer_hint">四位数字</string>
+    <string name="friend_code_peer_confirm">连接</string>
+    <string name="friend_code_peer_invalid">请输入完整的四位校验码</string>
+    <string name="friend_connecting">正在连接 %1$s…</string>
+    <!-- 发现列表里区分「已加过」和「陌生人」：前者自动同步，后者要点一下并输码 -->
+    <string name="friend_peer_known">已是好友 · 每次进这页自动同步</string>
+    <string name="friend_peer_new">点一下加好友，需要对方屏幕上的四位码</string>
+    <string name="friend_unknown_name">未知设备</string>
 </resources>

@@ -1,14 +1,6 @@
 package edu.hitsz.platform;
 
 import java.io.IOException;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
 
 import edu.hitsz.server.BattleServer;
 
@@ -26,9 +18,6 @@ import edu.hitsz.server.BattleServer;
  * （常见 192.168.43.1 / 192.168.137.1 / 172.20.10.1），不能像电脑那样写死。
  */
 public final class HostServerRuntime {
-
-    /** @brief 热点类网卡常见的名字前缀，用来在多个私网地址里挑出「别人能连的那个」。 */
-    private static final String[] HOTSPOT_HINTS = {"ap", "softap", "wlan1", "swlan", "p2p"};
 
     /** @brief 真正的服务端；内部自带线程，这里只负责起停。 */
     private final BattleServer server = new BattleServer();
@@ -90,58 +79,15 @@ public final class HostServerRuntime {
     }
 
     /**
-     * @brief 从本机网卡里挑一个「对手能连到」的 IPv4 私网地址。
+     * @brief 挑一个「对手能连到」的 IPv4 私网地址。
      * <p>
-     * 手机同时挂着移动数据与 WiFi 时会有多个私网地址，其中只有热点/WiFi 那个
-     * 对同一局域网内的对手可见。策略是：先按网卡名认出热点（{@code ap0} /
-     * {@code softap0} / {@code wlan1} 等），认不出再退回第一个私网地址。
-     * <p>
-     * 取不到不抛异常——界面会提示房主手动核对地址，而不是让开房整个失败。
+     * 具体规则在 {@link LanAddress}：它同时服务于好友页（显示本机地址）与
+     * 房主模式（告诉加入方连哪个地址）。两处必须共用同一份规则，否则会出现
+     * 「房间页显示的地址和好友页显示的地址不一样」这种没法解释的现象。
      *
      * @return IPv4 地址字符串；一个都没有时为空串
      */
     private static String detectLanAddress() {
-        List<String> private4 = new ArrayList<>();
-        String hotspot = null;
-        try {
-            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!nif.isUp() || nif.isLoopback()) {
-                    continue;
-                }
-                String name = nif.getName() == null ? "" : nif.getName().toLowerCase(Locale.ROOT);
-                boolean hotspotLike = isHotspotLike(name);
-                for (InetAddress address : Collections.list(nif.getInetAddresses())) {
-                    if (!(address instanceof Inet4Address)
-                            || address.isLoopbackAddress()
-                            || !address.isSiteLocalAddress()) {
-                        continue;
-                    }
-                    String ip = address.getHostAddress();
-                    if (ip == null || ip.isEmpty()) {
-                        continue;
-                    }
-                    private4.add(ip);
-                    if (hotspotLike && hotspot == null) {
-                        hotspot = ip;
-                    }
-                }
-            }
-        } catch (SocketException e) {
-            // 网卡列表读不到时退回空串，由界面提示用户手动确认地址。
-            return "";
-        }
-        if (hotspot != null) {
-            return hotspot;
-        }
-        return private4.isEmpty() ? "" : private4.get(0);
-    }
-
-    private static boolean isHotspotLike(String interfaceName) {
-        for (String hint : HOTSPOT_HINTS) {
-            if (interfaceName.startsWith(hint) || interfaceName.contains(hint)) {
-                return true;
-            }
-        }
-        return false;
+        return LanAddress.detect();
     }
 }

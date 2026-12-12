@@ -93,6 +93,12 @@ public class DifficultyActivity extends Activity {
             }
             startActivity(new Intent(this, ChallengeActivity.class));
         });
+        findViewById(R.id.button_friend).setOnClickListener(v -> {
+            if (!requireName()) {
+                return;
+            }
+            startActivity(new Intent(this, FriendActivity.class));
+        });
     }
 
     /**
